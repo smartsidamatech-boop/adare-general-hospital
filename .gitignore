@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+storage/logs/
+*.log
+.dev-accounts.md
+.copilot-azure/
+server/.env
+server/storage/
+server/data/hospital-educational-credentials.json

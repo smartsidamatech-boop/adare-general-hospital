@@ -1,0 +1,31 @@
+{
+  "name": "adare-server",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "migrate": "node scripts/migrate.js",
+    "import:hr-credentials": "node scripts/import-hr-credentials.js",
+    "seed": "node scripts/seed-dev.js",
+    "start": "node src/index.js",
+    "test": "node --test"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "type": "module",
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.6",
+    "express": "^4.22.2",
+    "express-rate-limit": "^8.6.2",
+    "helmet": "^8.3.0",
+    "iconv-lite": "^0.7.3",
+    "jsonwebtoken": "^9.0.3",
+    "multer": "^2.2.0",
+    "nodemailer": "^10.2.1",
+    "pg": "^8.23.0",
+    "zod": "^4.4.3"
+  }
+}
