@@ -33,8 +33,11 @@ function Toasts({ items }) {
 function Login({ onDone }) {
   const [f, setF] = useState({ username: '', password: '' });
   const [state, setState] = useState({ busy: false, error: '' });
+  const [lampOn, setLampOn] = useState(false);
   const [recoveryMode, setRecoveryMode] = useState(false);
   const [recoveryState, setRecoveryState] = useState({ busy: false, error: '', message: '' });
+  const lampPullStart = useRef(null);
+  const suppressLampClickUntil = useRef(0);
 
   const finish = (d) => {
     auth.set(d);
@@ -57,69 +60,148 @@ function Login({ onDone }) {
       setRecoveryState({ busy: false, error: err.message, message: '' });
     }
   };
+  const startLampPull = (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    lampPullStart.current = e.clientY;
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const finishLampPull = (e) => {
+    if (lampPullStart.current === null) return;
+    const distance = e.clientY - lampPullStart.current;
+    lampPullStart.current = null;
+    if (Math.abs(distance) > 8) {
+      suppressLampClickUntil.current = Date.now() + 300;
+      if (distance > 18) setLampOn(value => !value);
+    }
+  };
+  const toggleLamp = (e) => {
+    const isDragClick = e.detail > 0 && Date.now() < suppressLampClickUntil.current;
+    suppressLampClickUntil.current = 0;
+    if (isDragClick) return;
+    setLampOn(value => !value);
+  };
 
   return (
-    <div style={{ minHeight: '100vh', background: 'linear-gradient(135deg, var(--navy-deep), var(--navy))', padding: '34px 18px' }}>
-      <div style={{ maxWidth: 980, margin: '0 auto' }}>
-        <div style={{ textAlign: 'center', color: '#fff', marginBottom: 26 }}>
-          <img src="/logo-192.png" alt="Adare General Hospital logo" width="64" height="64"
-            style={{ borderRadius: '50%', background: '#fff', border: '3px solid var(--ochre)', margin: '0 auto 12px', display: 'block' }} />
-          <h1 style={{ fontSize: 'clamp(22px,3.4vw,30px)' }}>Adare General Hospital Portal</h1>
-          <p style={{ color: '#C9D6E2', fontSize: 15, marginTop: 4 }}>Role Authentication &amp; Staff Workplace Access</p>
-        </div>
-
-        {!recoveryMode && state.error && <div className="alert error" role="alert" style={{ maxWidth: 640, margin: '0 auto 16px' }}>{state.error}</div>}
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 18, maxWidth: 760, margin: '0 auto' }}>
-          {recoveryMode ? (
-            <form onSubmit={requestReset} style={{ background: 'var(--surface)', borderRadius: 12, padding: '26px 24px', borderTop: '5px solid var(--red)' }}>
-              <h2 style={{ fontSize: 18, color: 'var(--navy)', marginBottom: 4 }}>Reset administrator password</h2>
-              <p className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
-                If the administrator account is available, a one-time reset link will be sent to the configured recovery mailbox.
-              </p>
-              {recoveryState.error && <div className="alert error" role="alert">{recoveryState.error}</div>}
-              {recoveryState.message && <div className="alert success" role="status">{recoveryState.message}</div>}
-              <button className="btn btn-primary" style={{ width: '100%' }} disabled={recoveryState.busy}>
-                {recoveryState.busy ? 'Sending…' : 'Send reset link'}
-              </button>
-              <button type="button" className="btn btn-ghost" style={{ width: '100%', marginTop: 8 }}
-                onClick={() => { setRecoveryMode(false); setRecoveryState({ busy: false, error: '', message: '' }); }}>
-                Back to sign in
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={submit} style={{ background: 'var(--surface)', borderRadius: 12, padding: '26px 24px', borderTop: '5px solid var(--red)' }}>
-              <h2 style={{ fontSize: 18, color: 'var(--navy)', marginBottom: 4 }}>Sign in</h2>
-              <p className="muted" style={{ fontSize: 13, marginBottom: 14 }}>Staff username or patient phone/email. Every action is recorded in the audit log.</p>
-              <div className="field"><label htmlFor="s-user">Username / Phone / Email</label>
-                <input id="s-user" required autoComplete="username" value={f.username} onChange={e => setF(v => ({ ...v, username: e.target.value }))} /></div>
-              <div className="field"><label htmlFor="s-pass">Password</label>
-                <input id="s-pass" required type="password" autoComplete="current-password" value={f.password} onChange={e => setF(v => ({ ...v, password: e.target.value }))} /></div>
-              <button className="btn btn-primary" style={{ width: '100%' }} disabled={state.busy}>{state.busy ? 'Signing in…' : 'Sign in securely'}</button>
-              <button type="button" className="btn btn-ghost" style={{ width: '100%', marginTop: 8 }}
-                onClick={() => { setRecoveryMode(true); setRecoveryState({ busy: false, error: '', message: '' }); }}>
-                Forgot password?
-              </button>
-            </form>
-          )}
-          <div style={{ background: 'var(--surface)', borderRadius: 12, padding: '26px 24px', borderTop: '5px solid var(--ochre)' }}>
-            <h2 style={{ fontSize: 18, color: 'var(--navy)', marginBottom: 4 }}>Register Patient Account</h2>
-            <p className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
-              Patients create a free account with phone number, email address and password — then book appointments,
-              see prescriptions status and payment history in the portal.
-            </p>
-            <a className="btn btn-navy" style={{ width: '100%' }} href="/portal">Open patient registration →</a>
-            <p className="muted" style={{ fontSize: 12.5, marginTop: 12 }}>
-              Staff accounts are created by administrators only (Staff users view).
-            </p>
+    <main className={`staff-login-page${lampOn ? '' : ' is-lamp-off'}`}>
+      <div className="staff-login-wrap">
+        <header className="staff-login-brand">
+          <img src="/logo-192.png" alt="Adare General Hospital logo" width="54" height="54" />
+          <div>
+            <p className="staff-login-kicker">Secure staff workspace</p>
+            <h1>Adare General Hospital</h1>
           </div>
+        </header>
+
+        <div className="staff-login-shell">
+          <section className="staff-login-editor" aria-label="Adare staff portal">
+            <div className="staff-editor-copy">
+              <p className="staff-login-kicker">One team. Better care.</p>
+              <h2>Care begins with <span>our team.</span></h2>
+              <p>Sign in to support patients and keep hospital services moving.</p>
+            </div>
+            <div className="staff-bedside-scene">
+              <svg viewBox="0 0 360 220" aria-hidden="true" focusable="false">
+                <defs>
+                  <radialGradient id="staff-lamp-glow">
+                    <stop offset="0" stopColor="#d7a64c" stopOpacity=".3" />
+                    <stop offset="1" stopColor="#d7a64c" stopOpacity="0" />
+                  </radialGradient>
+                  <linearGradient id="staff-lamp-shade" x1="0" x2="1">
+                    <stop offset="0" stopColor="#242b33" />
+                    <stop offset=".5" stopColor="#303741" />
+                    <stop offset="1" stopColor="#1c232b" />
+                  </linearGradient>
+                </defs>
+                <ellipse className="staff-lamp-glow" cx="136" cy="112" rx="134" ry="98" fill="url(#staff-lamp-glow)" />
+                <path d="M218 103v75m0-42c34-6 71 1 112 22v20H218" fill="#131a22" stroke="#313a45" strokeWidth="2" />
+                <path d="M231 135c10-15 28-17 42-4l8 9h-50z" fill="#252d36" />
+                <path d="M79 146h99v12H79z" fill="#303741" />
+                <path d="M87 158h83v39H87z" fill="#1d252e" stroke="#343d48" strokeWidth="2" />
+                <path d="M87 174h83" stroke="#343d48" strokeWidth="2" />
+                <circle cx="128" cy="166" r="2" fill="#d7a64c" />
+                <path d="M98 197v12m61-12v12" stroke="#252d36" strokeWidth="5" strokeLinecap="round" />
+                <path d="M123 144V103m-10 2h20m-26 39h32" stroke="#737d88" strokeWidth="3" strokeLinecap="round" />
+                <path d="M92 60c4-16 17-24 39-24s35 8 39 24l-9 43h-60z" fill="url(#staff-lamp-shade)" stroke="#414a55" strokeWidth="2" />
+                <path d="M166 61v49" stroke="#85817a" strokeWidth="1.5" />
+                <path className="staff-lamp-rim" d="M101 103h61" stroke="#d7a64c" strokeOpacity=".7" strokeWidth="2" />
+                <ellipse cx="123" cy="144" rx="20" ry="5" fill="#424b55" />
+              </svg>
+              <button
+                type="button"
+                className="staff-lamp-pull"
+                aria-label={lampOn ? 'Turn off bedside lamp and hide sign-in' : 'Turn on bedside lamp and reveal sign-in'}
+                aria-pressed={lampOn}
+                title={lampOn ? 'Pull down or tap to turn the lamp off' : 'Pull down or tap to turn the lamp on'}
+                onPointerDown={startLampPull}
+                onPointerUp={finishLampPull}
+                onPointerCancel={() => { lampPullStart.current = null; }}
+                onClick={toggleLamp}
+              />
+            </div>
+            <p className="staff-lamp-hint" role="status">
+              {lampOn ? 'Sign-in is ready. Pull the cord down or tap it to switch off the light.' : 'Pull the cord down or tap it to reveal staff sign-in.'}
+            </p>
+            <p className="staff-login-security"><span aria-hidden="true">●</span> Authorized staff access</p>
+          </section>
+
+          <section className="staff-login-panel" aria-hidden={!lampOn} inert={!lampOn}>
+            <div className="staff-login-panel-heading">
+              <p className="staff-login-kicker">{recoveryMode ? 'Account recovery' : 'Staff & administrator access'}</p>
+              <h2>{recoveryMode ? 'Reset administrator password' : 'Sign in'}</h2>
+              <p>
+                {recoveryMode
+                  ? 'Request a one-time reset link for the administrator account.'
+                  : 'Use your staff username or patient phone number/email.'}
+              </p>
+            </div>
+
+            {!recoveryMode && state.error && <div className="alert error" role="alert">{state.error}</div>}
+
+            {recoveryMode ? (
+              <form className="staff-login-form" onSubmit={requestReset}>
+                <p className="staff-login-help">
+                  If the administrator account is available, a reset link will be sent to the configured recovery mailbox.
+                </p>
+                {recoveryState.error && <div className="alert error" role="alert">{recoveryState.error}</div>}
+                {recoveryState.message && <div className="alert success" role="status">{recoveryState.message}</div>}
+                <button className="btn btn-primary staff-login-submit" disabled={recoveryState.busy}>
+                  {recoveryState.busy ? 'Sending…' : 'Send reset link'}
+                </button>
+                <button type="button" className="btn btn-ghost staff-login-recovery"
+                  onClick={() => { setRecoveryMode(false); setRecoveryState({ busy: false, error: '', message: '' }); }}>
+                  Back to sign in
+                </button>
+              </form>
+            ) : (
+              <form className="staff-login-form" onSubmit={submit}>
+                <div className="field">
+                  <label htmlFor="s-user">Username / Phone / Email</label>
+                  <input id="s-user" required autoComplete="username" value={f.username}
+                    onChange={e => setF(v => ({ ...v, username: e.target.value }))} />
+                </div>
+                <div className="field">
+                  <label htmlFor="s-pass">Password</label>
+                  <input id="s-pass" required type="password" autoComplete="current-password" value={f.password}
+                    onChange={e => setF(v => ({ ...v, password: e.target.value }))} />
+                </div>
+                <button className="btn btn-primary staff-login-submit" disabled={state.busy}>
+                  {state.busy ? 'Signing in…' : 'Sign in securely'}
+                </button>
+                <button type="button" className="btn btn-ghost staff-login-recovery"
+                  onClick={() => { setRecoveryMode(true); setRecoveryState({ busy: false, error: '', message: '' }); }}>
+                  Forgot password?
+                </button>
+              </form>
+            )}
+          </section>
         </div>
 
-        <p style={{ textAlign: 'center', marginTop: 20 }}>
-          <a href="/" style={{ color: '#C9D6E2', textDecoration: 'underline', fontSize: 13.5 }}>← Public website</a>
-        </p>
+        <div className="staff-login-footer">
+          <p>Need a patient account? <a href="/portal">Register to book appointments and manage your care →</a></p>
+          <a href="/">← Public website</a>
+        </div>
       </div>
-    </div>
+    </main>
   );
 }
 

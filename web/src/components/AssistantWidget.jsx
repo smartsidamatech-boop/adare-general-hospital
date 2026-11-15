@@ -69,19 +69,21 @@ export default function AssistantWidget() {
     {open && <section className="assistant-panel" id="assistant-panel" aria-label="Adare AI assistant">
       <header className="assistant-header">
         <div className="assistant-avatar" aria-hidden="true">✦</div>
-        <div className="assistant-heading"><strong>Adare AI</strong><span>Hospital & general health information</span></div>
+        <div className="assistant-heading"><strong>Adare AI</strong><span>Hospital services & general health guidance</span></div>
         <span className="assistant-online" aria-label="Available"><i /></span>
         <button aria-label="Close assistant" onClick={() => setOpen(false)}>×</button>
       </header>
-      <div className="assistant-safety"><span aria-hidden="true">ⓘ</span> Not a clinician or emergency service. Never share personal health details.</div>
+      <div className="assistant-safety"><span aria-hidden="true">ⓘ</span> Not a clinician or emergency service. General information only—don’t share private health details.</div>
       <div className="assistant-messages" ref={messagesRef} aria-live="polite" aria-relevant="additions text">
         {messages.map((item, index) => <div className={`assistant-message ${item.from}`} key={index}>
           {item.from === 'bot' && <span className="assistant-message-avatar" aria-hidden="true">✦</span>}
           <div className="assistant-message-content"><p>{item.text}</p>{item.links?.map(link => <a href={link.href} key={link.href}>{link.label} <span aria-hidden="true">→</span></a>)}</div>
         </div>)}
         {messages.length === 1 && <div className="assistant-suggestions" aria-label="Suggested questions">
-          <span>Try asking</span>
-          {suggestions.map(suggestion => <button key={suggestion} type="button" onClick={() => { setMessage(suggestion); inputRef.current?.focus(); }}>{suggestion}</button>)}
+          <span>Suggested questions</span>
+          {suggestions.map(suggestion => <button key={suggestion} type="button" onClick={() => { setMessage(suggestion); inputRef.current?.focus(); }}>
+            <span>{suggestion}</span><span className="assistant-suggestion-arrow" aria-hidden="true">↗</span>
+          </button>)}
         </div>}
         {busy && <div className="assistant-message bot" role="status"><span className="assistant-message-avatar" aria-hidden="true">✦</span><div className="assistant-message-content assistant-typing"><i /><i /><i /><span className="sr-only">Adare AI is preparing a reply</span></div></div>}
       </div>
