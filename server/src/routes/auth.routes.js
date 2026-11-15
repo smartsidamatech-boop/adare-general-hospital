@@ -8,7 +8,12 @@ import {
   clearRefresh, requireAuth, audit,
 } from '../auth.js';
 import { config } from '../config.js';
-import { notifyRole } from '../notify.js';
+import { notifyRole, sendEmail } from '../notify.js';
+import {
+  createPasswordResetToken,
+  hashPasswordResetToken,
+  createPasswordResetUrl,
+} from '../password-reset.js';
 
 export const authRouter = Router();
 
@@ -16,6 +21,16 @@ const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, max: 60,
   standardHeaders: true, legacyHeaders: false,
   message: { ok: false, code: 'RATE_LIMITED', error: 'Too many attempts. Try again later.' },
+});
+const passwordResetRequestLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, max: 3,
+  standardHeaders: true, legacyHeaders: false,
+  message: { ok: false, code: 'RATE_LIMITED', error: 'Too many reset requests. Try again later.' },
+});
+const passwordResetConfirmLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, max: 10,
+  standardHeaders: true, legacyHeaders: false,
+  message: { ok: false, code: 'RATE_LIMITED', error: 'Too many reset attempts. Try again later.' },
 });
 
 async function checkLock(user) {
@@ -64,6 +79,98 @@ authRouter.post('/login', loginLimiter, validate(loginSchema), wrap(async (req, 
     user: { id: user.id, username: user.username, full_name: user.full_name, role: user.role_code, must_change_pw: user.must_change_pw },
     patient,
   }, 'Signed in');
+}));
+
+const passwordResetMessage = 'If the administrator account is available, a reset link will be sent to the configured recovery email.';
+const passwordResetSchema = z.object({
+  token: z.string().min(40).max(64),
+  password: z.string().min(10).max(200),
+});
+
+authRouter.post('/password-reset/request', passwordResetRequestLimiter, wrap(async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!config.smtpHost || !config.smtpUser || !config.smtpPassword || !config.smtpFrom) {
+    throw fail(503, 'EMAIL_NOT_CONFIGURED', 'Password recovery email is not configured. Contact the site administrator.');
+  }
+
+  const user = await one(
+    `SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id
+     WHERE lower(u.username) = lower($1) AND r.code = 'super_admin'
+       AND u.is_active AND u.deleted_at IS NULL`,
+    [config.adminPasswordResetUsername]
+  );
+
+  if (user) {
+    const token = createPasswordResetToken();
+    const tokenHash = hashPasswordResetToken(token);
+    await tx(async (client) => {
+      await client.query('DELETE FROM password_reset_tokens WHERE user_id=$1', [user.id]);
+      await client.query(
+        `INSERT INTO password_reset_tokens (token_hash, user_id, expires_at)
+         VALUES ($1, $2, now() + interval '15 minutes')`,
+        [tokenHash, user.id]
+      );
+    });
+
+    try {
+      const resetUrl = createPasswordResetUrl(token, config.publicBaseUrl);
+      const delivery = await sendEmail({
+        to: config.adminPasswordResetEmail,
+        subject: 'Administrator password reset — Adare General Hospital',
+        text: [
+          'A password reset was requested for the Adare General Hospital administrator account.',
+          '',
+          'Use this one-time link within 15 minutes:',
+          resetUrl,
+          '',
+          'If you did not request this, ignore this email.',
+        ].join('\n'),
+      });
+      if (!delivery.sent) {
+        throw fail(503, 'EMAIL_NOT_CONFIGURED', 'Password recovery email is not available. Contact the site administrator.');
+      }
+    } catch (error) {
+      await q('DELETE FROM password_reset_tokens WHERE token_hash=$1', [tokenHash]);
+      throw error;
+    }
+  }
+
+  ok(res, { message: passwordResetMessage }, 'Reset request received');
+}));
+
+authRouter.post('/password-reset/confirm', passwordResetConfirmLimiter, validate(passwordResetSchema), wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const tokenHash = hashPasswordResetToken(req.body.token);
+  const userId = await tx(async (client) => {
+    const result = await client.query(
+      `SELECT t.user_id
+       FROM password_reset_tokens t
+       JOIN users u ON u.id = t.user_id
+       JOIN roles r ON r.id = u.role_id
+       WHERE t.token_hash=$1 AND t.expires_at > now()
+         AND lower(u.username)=lower($2) AND r.code='super_admin'
+         AND u.is_active AND u.deleted_at IS NULL
+       FOR UPDATE OF t, u`,
+      [tokenHash, config.adminPasswordResetUsername]
+    );
+    if (!result.rowCount) return null;
+
+    const id = result.rows[0].user_id;
+    await client.query(
+      `UPDATE users
+       SET password_hash=$1, must_change_pw=false, failed_attempts=0,
+           locked_until=NULL, refresh_token_hash=NULL, refresh_expires_at=NULL,
+           updated_at=now()
+       WHERE id=$2`,
+      [await hashPassword(req.body.password), id]
+    );
+    await client.query('DELETE FROM password_reset_tokens WHERE user_id=$1', [id]);
+    return id;
+  });
+
+  if (!userId) throw fail(400, 'INVALID_RESET_TOKEN', 'This reset link is invalid or expired. Request a new one.');
+  await audit(req, 'PASSWORD_RESET', 'users', userId, 'administrator password reset by email');
+  ok(res, {}, 'Password updated');
 }));
 
 authRouter.post('/refresh', wrap(async (req, res) => {

@@ -1,6 +1,7 @@
 // Staff application: receptionist queue (real-time SSE), patients, payments,
 // news CMS, users, audit, reports — role-aware navigation, server-enforced RBAC.
 import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { api, get, post, patch, auth, connectEvents, tryRefresh } from '../lib/api.js';
 import HRCredentialsView from '../components/HRCredentialsView.jsx';
 import ResearchDocumentsView from '../components/ResearchDocumentsView.jsx';
@@ -32,6 +33,8 @@ function Toasts({ items }) {
 function Login({ onDone }) {
   const [f, setF] = useState({ username: '', password: '' });
   const [state, setState] = useState({ busy: false, error: '' });
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [recoveryState, setRecoveryState] = useState({ busy: false, error: '', message: '' });
 
   const finish = (d) => {
     auth.set(d);
@@ -44,6 +47,16 @@ function Login({ onDone }) {
     try { finish(await post('/auth/login', f)); }
     catch (err) { setState({ busy: false, error: err.message }); }
   };
+  const requestReset = async (e) => {
+    e.preventDefault();
+    setRecoveryState({ busy: true, error: '', message: '' });
+    try {
+      const result = await post('/auth/password-reset/request', {});
+      setRecoveryState({ busy: false, error: '', message: result.message });
+    } catch (err) {
+      setRecoveryState({ busy: false, error: err.message, message: '' });
+    }
+  };
 
   return (
     <div style={{ minHeight: '100vh', background: 'linear-gradient(135deg, var(--navy-deep), var(--navy))', padding: '34px 18px' }}>
@@ -55,18 +68,40 @@ function Login({ onDone }) {
           <p style={{ color: '#C9D6E2', fontSize: 15, marginTop: 4 }}>Role Authentication &amp; Staff Workplace Access</p>
         </div>
 
-        {state.error && <div className="alert error" role="alert" style={{ maxWidth: 640, margin: '0 auto 16px' }}>{state.error}</div>}
+        {!recoveryMode && state.error && <div className="alert error" role="alert" style={{ maxWidth: 640, margin: '0 auto 16px' }}>{state.error}</div>}
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 18, maxWidth: 760, margin: '0 auto' }}>
-          <form onSubmit={submit} style={{ background: 'var(--surface)', borderRadius: 12, padding: '26px 24px', borderTop: '5px solid var(--red)' }}>
-            <h2 style={{ fontSize: 18, color: 'var(--navy)', marginBottom: 4 }}>Sign in</h2>
-            <p className="muted" style={{ fontSize: 13, marginBottom: 14 }}>Staff username or patient phone/email. Every action is recorded in the audit log.</p>
-            <div className="field"><label htmlFor="s-user">Username / Phone / Email</label>
-              <input id="s-user" required autoComplete="username" value={f.username} onChange={e => setF(v => ({ ...v, username: e.target.value }))} /></div>
-            <div className="field"><label htmlFor="s-pass">Password</label>
-              <input id="s-pass" required type="password" autoComplete="current-password" value={f.password} onChange={e => setF(v => ({ ...v, password: e.target.value }))} /></div>
-            <button className="btn btn-primary" style={{ width: '100%' }} disabled={state.busy}>{state.busy ? 'Signing in…' : 'Sign in securely'}</button>
-          </form>
+          {recoveryMode ? (
+            <form onSubmit={requestReset} style={{ background: 'var(--surface)', borderRadius: 12, padding: '26px 24px', borderTop: '5px solid var(--red)' }}>
+              <h2 style={{ fontSize: 18, color: 'var(--navy)', marginBottom: 4 }}>Reset administrator password</h2>
+              <p className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
+                If the administrator account is available, a one-time reset link will be sent to the configured recovery mailbox.
+              </p>
+              {recoveryState.error && <div className="alert error" role="alert">{recoveryState.error}</div>}
+              {recoveryState.message && <div className="alert success" role="status">{recoveryState.message}</div>}
+              <button className="btn btn-primary" style={{ width: '100%' }} disabled={recoveryState.busy}>
+                {recoveryState.busy ? 'Sending…' : 'Send reset link'}
+              </button>
+              <button type="button" className="btn btn-ghost" style={{ width: '100%', marginTop: 8 }}
+                onClick={() => { setRecoveryMode(false); setRecoveryState({ busy: false, error: '', message: '' }); }}>
+                Back to sign in
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={submit} style={{ background: 'var(--surface)', borderRadius: 12, padding: '26px 24px', borderTop: '5px solid var(--red)' }}>
+              <h2 style={{ fontSize: 18, color: 'var(--navy)', marginBottom: 4 }}>Sign in</h2>
+              <p className="muted" style={{ fontSize: 13, marginBottom: 14 }}>Staff username or patient phone/email. Every action is recorded in the audit log.</p>
+              <div className="field"><label htmlFor="s-user">Username / Phone / Email</label>
+                <input id="s-user" required autoComplete="username" value={f.username} onChange={e => setF(v => ({ ...v, username: e.target.value }))} /></div>
+              <div className="field"><label htmlFor="s-pass">Password</label>
+                <input id="s-pass" required type="password" autoComplete="current-password" value={f.password} onChange={e => setF(v => ({ ...v, password: e.target.value }))} /></div>
+              <button className="btn btn-primary" style={{ width: '100%' }} disabled={state.busy}>{state.busy ? 'Signing in…' : 'Sign in securely'}</button>
+              <button type="button" className="btn btn-ghost" style={{ width: '100%', marginTop: 8 }}
+                onClick={() => { setRecoveryMode(true); setRecoveryState({ busy: false, error: '', message: '' }); }}>
+                Forgot password?
+              </button>
+            </form>
+          )}
           <div style={{ background: 'var(--surface)', borderRadius: 12, padding: '26px 24px', borderTop: '5px solid var(--ochre)' }}>
             <h2 style={{ fontSize: 18, color: 'var(--navy)', marginBottom: 4 }}>Register Patient Account</h2>
             <p className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
@@ -83,6 +118,75 @@ function Login({ onDone }) {
         <p style={{ textAlign: 'center', marginTop: 20 }}>
           <a href="/" style={{ color: '#C9D6E2', textDecoration: 'underline', fontSize: 13.5 }}>← Public website</a>
         </p>
+      </div>
+    </div>
+  );
+}
+
+function ResetPassword({ token }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [resetToken] = useState(token);
+  const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [state, setState] = useState({ busy: false, error: '', success: false });
+
+  useEffect(() => {
+    if (location.hash) navigate(location.pathname, { replace: true });
+  }, [location.hash, location.pathname, navigate]);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (password !== confirmation) {
+      setState({ busy: false, error: 'The passwords do not match.', success: false });
+      return;
+    }
+    setState({ busy: true, error: '', success: false });
+    try {
+      await post('/auth/password-reset/confirm', { token: resetToken, password });
+      setState({ busy: false, error: '', success: true });
+    } catch (err) {
+      setState({ busy: false, error: err.message, success: false });
+    }
+  };
+
+  return (
+    <div style={{ minHeight: '100vh', background: 'linear-gradient(135deg, var(--navy-deep), var(--navy))', padding: '34px 18px' }}>
+      <div style={{ maxWidth: 520, margin: '0 auto' }}>
+        <div style={{ textAlign: 'center', color: '#fff', marginBottom: 26 }}>
+          <img src="/logo-192.png" alt="Adare General Hospital logo" width="64" height="64"
+            style={{ borderRadius: '50%', background: '#fff', border: '3px solid var(--ochre)', margin: '0 auto 12px', display: 'block' }} />
+          <h1 style={{ fontSize: 'clamp(22px,3.4vw,30px)' }}>Adare General Hospital Portal</h1>
+        </div>
+        <form onSubmit={submit} style={{ background: 'var(--surface)', borderRadius: 12, padding: '26px 24px', borderTop: '5px solid var(--red)' }}>
+          <h2 style={{ fontSize: 18, color: 'var(--navy)', marginBottom: 12 }}>Set a new administrator password</h2>
+          {state.error && <div className="alert error" role="alert">{state.error}</div>}
+          {state.success ? (
+            <>
+              <div className="alert success" role="status">Your password has been updated. You can now sign in.</div>
+              <button type="button" className="btn btn-primary" style={{ width: '100%' }}
+                onClick={() => navigate('/staff', { replace: true })}>Return to sign in</button>
+            </>
+          ) : !resetToken ? (
+            <>
+              <div className="alert error" role="alert">This reset link is invalid or expired. Request a new one from the sign-in page.</div>
+              <button type="button" className="btn btn-outline" style={{ width: '100%' }}
+                onClick={() => navigate('/staff', { replace: true })}>Back to sign in</button>
+            </>
+          ) : (
+            <>
+              <div className="field"><label htmlFor="reset-password">New password</label>
+                <input id="reset-password" required type="password" autoComplete="new-password" minLength={10} maxLength={200}
+                  value={password} onChange={e => setPassword(e.target.value)} /></div>
+              <div className="field"><label htmlFor="reset-password-confirm">Confirm new password</label>
+                <input id="reset-password-confirm" required type="password" autoComplete="new-password" minLength={10} maxLength={200}
+                  value={confirmation} onChange={e => setConfirmation(e.target.value)} /></div>
+              <button className="btn btn-primary" style={{ width: '100%' }} disabled={state.busy}>
+                {state.busy ? 'Updating…' : 'Update password'}
+              </button>
+            </>
+          )}
+        </form>
       </div>
     </div>
   );
@@ -1012,6 +1116,9 @@ function SettingsView({ toast }) {
 
 /* -------------------- Shell -------------------- */
 export default function Staff() {
+  const location = useLocation();
+  const isResetPage = location.pathname === '/staff/reset-password';
+  const resetToken = isResetPage ? new URLSearchParams(location.hash.slice(1)).get('token') || '' : '';
   const [ready, setReady] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
   const [view, setView] = useState('dashboard');
@@ -1028,11 +1135,15 @@ export default function Staff() {
 
   useEffect(() => {
     document.title = 'HMS Staff — Adare General Hospital';
+    if (isResetPage) {
+      setReady(true);
+      return;
+    }
     tryRefresh().then(() => {
       setSignedIn(!!auth.user && auth.user.role !== 'patient');
       setReady(true);
     });
-  }, []);
+  }, [isResetPage]);
 
   const loadNotif = useCallback(() => {
     get('/admin/notifications').then(d => setNotif(n => ({ ...n, list: d.notifications, unread: d.unread_count }))).catch(() => {});
@@ -1048,6 +1159,7 @@ export default function Staff() {
   }, [signedIn, loadNotif, toast]);
 
   if (!ready) return <div style={{ display: 'grid', placeItems: 'center', minHeight: '100vh' }} className="muted">Loading…</div>;
+  if (isResetPage) return <ResetPassword token={resetToken} />;
   if (!signedIn) return <Login onDone={() => setSignedIn(true)} />;
 
   const role = auth.user.role;

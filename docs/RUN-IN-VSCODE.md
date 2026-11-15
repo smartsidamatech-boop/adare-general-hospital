@@ -56,6 +56,14 @@ Copy `server/.env.example` to `server/.env`. Set `NODE_ENV=development` and
 `SECURE_COOKIES=0`, then replace every placeholder with your local database
 password and long random secrets. Never commit `server/.env`.
 
+The staff sign-in page can email a one-time admin password-reset link to the
+address in `ADMIN_PASSWORD_RESET_EMAIL`. To enable it, configure authenticated
+SMTP with `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_FROM`, and set
+`PUBLIC_BASE_URL` to the site's HTTPS URL. Gmail requires an App Password; keep
+it only in the local `.env` or deployment secret settings, use a Gmail sender
+address (or verified alias), and never place the password in source control or
+chat. Email-based reset remains unavailable until SMTP is configured.
+
 ---
 
 ## Step 4 — Install dependencies & seed accounts
@@ -128,6 +136,7 @@ Open **http://localhost:4000**.
 | Run web w/ hot reload | `web/` | `npx vite` |
 | Production build | `web/` | `npx vite build` |
 | Re-seed dev accounts | `server/` | `node scripts/seed-dev.js` |
+| Create/reset production super admin | `server/` | Set `ADMIN_USERNAME` and `ADMIN_PASSWORD` securely, then run `node scripts/set-admin.js` against the intended private database |
 | E2E tests (Linux/WSL/Git Bash) | project root | Export staff passwords from the seed output as `TEST_ADMIN_PASSWORD`, `TEST_RECEPTION_PASSWORD`, `TEST_FINANCE_PASSWORD`, and `TEST_CONTENT_PASSWORD`, then run `bash tests/e2e.sh` |
 | Create production admin | `server/` | `node scripts/create-admin.js admin "Full Name"` |
 

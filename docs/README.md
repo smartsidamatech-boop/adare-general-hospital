@@ -40,7 +40,7 @@ npm install && npm run migrate && npm run seed && npm start
 cd web && npm install && npx vite
 ```
 
-`npm run seed` is for development only. Never run it in production; create real staff accounts with `scripts/create-admin.js` or the staff portal.
+`npm run seed` is for development only. Never run it in production; create the first staff account with `scripts/create-admin.js`. To create or reset a super administrator, use `scripts/set-admin.js` with `ADMIN_USERNAME` and `ADMIN_PASSWORD` set in the process environment. Run it only against the intended database over a private connection; never put passwords in source code or command-line arguments.
 
 ## Production (Docker)
 
@@ -49,6 +49,8 @@ export DB_PASSWORD=… JWT_SECRET=… REFRESH_TOKEN_SECRET=…
 docker compose up -d --build
 docker compose exec api node scripts/create-admin.js admin "Hospital Administrator"
 ```
+
+To create or reset a super administrator, set `ADMIN_USERNAME` and `ADMIN_PASSWORD` securely in the app environment, then run `node scripts/set-admin.js` from `server/`.
 
 ## Dev/test accounts (created by seed-dev.js — NEVER use in production)
 
@@ -70,6 +72,7 @@ existing accounts.
 | Endpoint | Purpose |
 |---|---|
 | `POST /api/auth/login` · `/register` · `/refresh` · `/logout` | JWT auth, rotating refresh cookie |
+| `POST /api/auth/password-reset/request` · `/confirm` | Single-use, 15-minute administrator reset link by email |
 | `GET /api/services` · `/doctors` · `/departments` · `/leaders` · `/news` · `/health-articles` · `/search` · `/settings` | Public content (database-driven) |
 | `POST /api/appointments` → `AGH-APT-…` | Real booking; `GET /status`, staff `GET`/`PATCH` workflow |
 | `GET/PATCH /api/patients/me` | Patient portal |
@@ -93,6 +96,7 @@ manual finance verification only — nothing is ever fake-confirmed.
 - bcrypt password hashing (cost 11) + automatic rehash path
 - JWT access (15 min) + rotating refresh tokens (HTTP-only, SameSite, path-scoped cookie)
 - Account lockout: 5 failures → 15 min lock; per-route rate limiting
+- Administrator password recovery uses a one-time hashed token, rate limits, and a generic request response
 - RBAC enforced server-side on every protected endpoint (401/403)
 - 100 % parameterized SQL (pg), zod validation on every input
 - HTML sanitizer (allow-list) for CMS bodies — script/iframe/event-handler stripping
@@ -122,7 +126,7 @@ gunzip < backup.sql.gz | docker compose exec -T db psql -U agh adare_platform
 | Integration | Where | Behaviour when unconfigured |
 |---|---|---|
 | SMS provider | `server/src/notify.js` → `sendSms()` | Logged as skipped; nothing marked sent |
-| Email/SMTP | `.env` `SMTP_*` | Disabled |
+| Email/SMTP | `.env` `SMTP_*` | Disabled until authenticated SMTP is configured; admin reset mail goes to `ADMIN_PASSWORD_RESET_EMAIL` (default `smartsidama.tech@gmail.com`) |
 | Telebirr gateway | `payments` provider_ref + manual verification | Finance verifies manually |
 | Object storage | `.env` `STORAGE_*` | Local `storage/` directory |
 | Maps API | Contact page uses OpenStreetMap links | Works without key |
@@ -156,3 +160,14 @@ loads eagerly.
 
 Staff app → **Leadership** view provides the full admin UI
 (add, edit, photo upload, mark current, ordering, hide/show).
+
+### Administrator password recovery
+
+The staff sign-in page's **Forgot password?** flow resets only the active
+`super_admin` account named by `ADMIN_PASSWORD_RESET_USERNAME` (default `Admin`).
+Reset links are sent only to `ADMIN_PASSWORD_RESET_EMAIL`, are single-use, and
+expire after 15 minutes. Configure `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`,
+and `SMTP_FROM` in the server's environment before enabling delivery. For
+Gmail, use a Google App Password and a Gmail address (or verified alias) for
+`SMTP_FROM`; store the password as a deployment secret and never commit or
+share it. `PUBLIC_BASE_URL` must be the public HTTPS site URL.
