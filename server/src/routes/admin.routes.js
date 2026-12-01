@@ -108,7 +108,7 @@ adminRouter.post('/users', requireRole(), validate(userCreateSchema), wrap(async
 }));
 
 const userPatchSchema = z.object({
-  action: z.enum(['enable', 'disable', 'reset_password', 'update']),
+  action: z.enum(['enable', 'disable', 'reset_password', 'update', 'delete']),
   password: z.string().min(10).max(200).optional(),
   full_name: z.string().min(2).max(150).optional(),
   role: z.enum(STAFF_ROLES).optional(),
@@ -116,10 +116,18 @@ const userPatchSchema = z.object({
 });
 adminRouter.patch('/users/:id', requireRole(), validate(userPatchSchema), wrap(async (req, res) => {
   const id = Number(req.params.id);
-  const target = await one('SELECT u.*, r.code AS role_code FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=$1', [id]);
+  const target = await one('SELECT u.*, r.code AS role_code FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=$1 AND u.deleted_at IS NULL', [id]);
   if (!target) throw fail(404, 'NOT_FOUND', 'User not found.');
   const { action } = req.body;
-  if (action === 'disable') {
+  if ((target.role_code === 'super_admin' || (action === 'update' && req.body.role === 'super_admin'))
+      && req.user.role !== 'super_admin') {
+    throw fail(403, 'FORBIDDEN', 'Only a super administrator can manage super administrator accounts.');
+  }
+  if (action === 'delete') {
+    if (id === req.user.id) throw fail(422, 'VALIDATION', 'You cannot delete your own account.');
+    await q('UPDATE users SET deleted_at=now(), is_active=false, refresh_token_hash=NULL, updated_at=now() WHERE id=$1', [id]);
+    await audit(req, 'USER_DELETED', 'users', id, 'Account removed from staff lists');
+  } else if (action === 'disable') {
     if (id === req.user.id) throw fail(422, 'VALIDATION', 'You cannot deactivate your own account.');
     await q('UPDATE users SET is_active=false, refresh_token_hash=NULL WHERE id=$1', [id]);
     await audit(req, 'USER_DISABLED', 'users', id);
@@ -238,22 +246,42 @@ adminRouter.get('/settings', requireRole('content_manager'), wrap(async (_req, r
 }));
 adminRouter.patch('/settings', requireRole(), validate(z.object({
   key: z.string().min(2).max(80), value: z.string().max(4000),
-}).refine(({ key, value }) => {
-  if (key === 'site_heartbeat') return ['true', 'false'].includes(value);
-  if (key !== 'internal_fullanke_url') return true;
+}).superRefine(({ key, value }, context) => {
+  const invalid = (message) => context.addIssue({ code: 'custom', path: ['value'], message });
+  if (key === 'site_heartbeat') {
+    if (!['true', 'false'].includes(value)) invalid('Heartbeat setting must be true or false.');
+    return;
+  }
+  if (['stat_years_of_service', 'stat_departments', 'stat_health_professionals', 'stat_opd_attendances', 'stat_emergency_visits'].includes(key)) {
+    if (!/^\d{1,15}$/.test(value)) invalid('Statistics must be non-negative whole numbers.');
+    return;
+  }
+  if (key === 'stat_emergency_availability') {
+    if (value.trim().length === 0 || value.length > 40 || /[\r\n]/.test(value)) {
+      invalid('Emergency availability must be 1–40 characters on one line.');
+    }
+    return;
+  }
+  if (key !== 'internal_fullanke_url') return;
   try {
     const url = new URL(value);
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return false;
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+      invalid('Fullanke URL must use HTTP or HTTPS and point to a private IPv4 address.');
+      return;
+    }
     const parts = url.hostname.split('.').map(Number);
-    if (parts.length !== 4 || parts.some(part => !Number.isInteger(part) || part < 0 || part > 255)) return false;
-    return parts[0] === 10
+    if (parts.length !== 4 || parts.some(part => !Number.isInteger(part) || part < 0 || part > 255)) {
+      invalid('Fullanke URL must use HTTP or HTTPS and point to a private IPv4 address.');
+      return;
+    }
+    if (!(parts[0] === 10
       || (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31)
-      || (parts[0] === 192 && parts[1] === 168);
+      || (parts[0] === 192 && parts[1] === 168))) {
+      invalid('Fullanke URL must use HTTP or HTTPS and point to a private IPv4 address.');
+    }
   } catch {
-    return false;
+    invalid('Fullanke URL must use HTTP or HTTPS and point to a private IPv4 address.');
   }
-}, {
-  message: 'Fullanke URL must use HTTP or HTTPS and point to a private IPv4 address.',
 })), wrap(async (req, res) => {
   if (req.body.key === 'site_heartbeat') {
     await q(

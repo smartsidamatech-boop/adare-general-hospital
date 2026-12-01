@@ -19,12 +19,12 @@ const hospitalPhotos = [
 ];
 
 const hospitalStatistics = [
-  { value: 65, label: 'Years of service since 1954 E.C.' },
-  { value: 12, label: 'Medical departments' },
-  { value: 461, label: 'Healthcare professionals' },
-  { value: 183759, label: 'OPD attendances in the latest year' },
-  { value: 39253, label: 'Emergency visits in the same year' },
-  { value: '24/7', label: 'Emergency availability' },
+  { key: 'stat_years_of_service', fallback: '65', label: 'Years of service since 1954 E.C.' },
+  { key: 'stat_departments', fallback: '12', label: 'Medical departments' },
+  { key: 'stat_health_professionals', fallback: '461', label: 'Healthcare professionals' },
+  { key: 'stat_opd_attendances', fallback: '183759', label: 'OPD attendances in the latest year' },
+  { key: 'stat_emergency_visits', fallback: '39253', label: 'Emergency visits in the same year' },
+  { key: 'stat_emergency_availability', fallback: '24/7', label: 'Emergency availability' },
 ];
 
 function CountUp({ value }) {
@@ -63,6 +63,7 @@ function DoctorPhoto({ doctor }) {
 
 function serviceIcon(service) {
   const text = `${service.name} ${service.department || ''}`.toLowerCase();
+  if (service.slug === 'yellow-fever-vaccination') return '💉';
   if (service.emergency) return '🚑';
   if (/surg|theatre|operation/.test(text)) return '🩺';
   if (/laborat|diagnostic|gene.?xpert|test/.test(text)) return '🔬';
@@ -113,8 +114,16 @@ export default function Home() {
   const tr = useT();
   const settings = useSettings();
   const [services, setServices] = useState([]);
+  const [servicesLoaded, setServicesLoaded] = useState(false);
+  const [servicesError, setServicesError] = useState('');
+  const [departments, setDepartments] = useState([]);
+  const [departmentsError, setDepartmentsError] = useState('');
+  const [serviceCategory, setServiceCategory] = useState('all');
+  const [servicesExpanded, setServicesExpanded] = useState(false);
   const [doctors, setDoctors] = useState([]);
   const [news, setNews] = useState([]);
+  const [vacancies, setVacancies] = useState(null);
+  const [vacancyError, setVacancyError] = useState('');
   const [statsVisible, setStatsVisible] = useState(false);
   const [activePhoto, setActivePhoto] = useState(0);
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -125,10 +134,28 @@ export default function Home() {
   const galleryPointerStart = useRef(null);
   const galleryPauseUntil = useRef(0);
   useEffect(() => {
-    get('/services').then(d => setServices((d.services || []).slice(0, 6))).catch(() => {});
+    get('/services').then(d => {
+      setServices(d.services || []);
+      setServicesLoaded(true);
+    }).catch(error => {
+      setServicesError(error.message);
+      setServicesLoaded(true);
+    });
+    get('/departments').then(d => setDepartments(d.departments || [])).catch(error => setDepartmentsError(error.message));
     get('/doctors').then(d => setDoctors((d.doctors || []).slice(0, 3))).catch(() => {});
     get('/news?per_page=3').then(d => setNews(d.news || [])).catch(() => {});
+    get('/news?category=job-vacancies&per_page=3').then(d => setVacancies(d.news || [])).catch(error => {
+      setVacancyError(error.message);
+      setVacancies([]);
+    });
   }, []);
+  const serviceFilters = [
+    { id: 'all', label: 'All services' },
+    ...departments.map(department => ({ id: department.slug, label: department.name })),
+  ];
+  const visibleServices = serviceCategory === 'all'
+    ? services
+    : services.filter(service => service.department_slug === serviceCategory);
   useEffect(() => {
     const section = statsRef.current;
     if (!section) return undefined;
@@ -198,13 +225,58 @@ export default function Home() {
           <Link to="/appointments" className="quick-card red"><span className="ico">🗓</span><h3>{tr('bookAppointment')}</h3><p>Request a visit online and get a reference number.</p><span className="go">Book now →</span></Link>
           <Link to="/doctors" className="quick-card"><span className="ico">🩺</span><h3>{tr('findDoctor')}</h3><p>Search our healthcare professionals by specialty.</p><span className="go">Search →</span></Link>
           <Link to="/portal" className="quick-card ochre"><span className="ico">👤</span><h3>{tr('portal')}</h3><p>Track appointments, payments and notifications.</p><span className="go">Sign in →</span></Link>
+          <Link to="/staff" className="quick-card"><span className="ico">🏥🔐</span><h3>Admin &amp; staff login</h3><p>Secure access to the hospital operations dashboard.</p><span className="go">Open staff portal →</span></Link>
           <Link to="/emergency" className="quick-card red"><span className="ico">🚑</span><h3>{tr('emergency')}</h3><p>Open 24 hours, every day. Come directly or call.</p><span className="go">Emergency info →</span></Link>
           <Link to="/services?department=pharmacy" className="quick-card green"><span className="ico">💊</span><h3>{tr('pharmacy')}</h3><p>OPD, emergency, inpatient and community pharmacies.</p><span className="go">Details →</span></Link>
           <Link to="/services?department=laboratory" className="quick-card"><span className="ico">🔬</span><h3>{tr('laboratory')}</h3><p>EAS-accredited laboratory with GeneXpert testing.</p><span className="go">Details →</span></Link>
+          <a href={phone ? `tel:${phone}` : '/emergency'} className="quick-card ochre">
+            <span className="ico">📞</span><h3>Call 24/7</h3>
+            <p>Emergency services are available every day and night.</p><span className="go">Call now →</span>
+          </a>
         </div>
       </div>
 
       <FeaturedCampaign />
+
+      <section className="block vacancy-section" aria-labelledby="vacancy-title">
+        <div className="wrap">
+          <div className="sec-head">
+            <div><span className="label">Careers at Adare</span><h2 id="vacancy-title">Vacancy announcements</h2></div>
+            <Link className="more" to="/news">All announcements →</Link>
+          </div>
+          {vacancies === null && (
+            <div className="card-grid vacancy-grid" aria-label="Loading vacancy announcements">
+              {[0, 1, 2].map(index => <div key={index} className="skeleton" style={{ height: 190 }} />)}
+            </div>
+          )}
+          {vacancyError && <div className="alert error" role="alert">Could not load vacancy announcements: {vacancyError}</div>}
+          {vacancies?.length > 0 && (
+            <div className="card-grid vacancy-grid">
+              {vacancies.map(vacancy => {
+                const publishedAt = vacancy.publish_at || vacancy.created_at;
+                return (
+                  <Link to={`/news/${vacancy.slug}`} className="vacancy-card" key={vacancy.id}>
+                    <span className="tag green">Job vacancy</span>
+                    <h3>{vacancy.title}</h3>
+                    <p>{vacancy.excerpt || 'Read the full announcement for application instructions.'}</p>
+                    <div className="vacancy-card-footer">
+                      <time className="meta" dateTime={publishedAt}>{new Date(publishedAt).toLocaleDateString()}</time>
+                      <span className="vacancy-read">Read announcement <span aria-hidden="true">→</span></span>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+          {vacancies?.length === 0 && !vacancyError && (
+            <div className="vacancy-empty">
+              <span className="vacancy-empty-icon" aria-hidden="true">✦</span>
+              <div><h3>No vacancy announcements are currently published</h3><p>New opportunities will appear here when the hospital publishes them.</p></div>
+              <Link className="btn btn-outline btn-sm" to="/news">View hospital announcements</Link>
+            </div>
+          )}
+        </div>
+      </section>
 
       <section className="block stats-band" style={{ marginTop: 46 }} aria-label="Hospital statistics" ref={statsRef}>
         <div className="wrap">
@@ -214,13 +286,17 @@ export default function Home() {
             <p>Serving Hawassa and the Sidama Region since 1954 E.C.</p>
           </div>
           <div className={`stats-grid${statsVisible ? ' is-visible' : ''}`}>
-            {hospitalStatistics.map(({ value, label }, index) => (
-              <article className="stat-cell" key={label} style={{ '--stat-index': index }}>
-                <span className="stat-mark" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
-                <div className="n">{typeof value === 'number' ? <CountUp value={value} /> : value}</div>
-                <div className="l">{label}</div>
-              </article>
-            ))}
+            {hospitalStatistics.map((stat, index) => {
+              const value = settings[stat.key] ?? stat.fallback;
+              const numericValue = /^\d+$/.test(String(value)) ? Number(value) : null;
+              return (
+                <article className="stat-cell" key={stat.key} style={{ '--stat-index': index }}>
+                  <span className="stat-mark" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                  <div className="n">{numericValue === null ? value : <CountUp key={`${stat.key}-${value}`} value={numericValue} />}</div>
+                  <div className="l">{stat.label}</div>
+                </article>
+              );
+            })}
           </div>
         </div>
       </section>
@@ -233,30 +309,67 @@ export default function Home() {
               <h2 id="home-services-title">{tr('services')}</h2>
               <p>Expert hospital care, close to home, for every stage of your health journey.</p>
             </div>
-            <Link className="home-services-all" to="/services">Explore all services <span aria-hidden="true">→</span></Link>
+            <div className="home-services-actions">
+              <button type="button" className="service-pointer-button" aria-controls="home-services-content"
+                aria-expanded={servicesExpanded} aria-label={servicesExpanded ? 'Hide hospital services' : 'Show hospital services'}
+                onClick={() => setServicesExpanded(expanded => !expanded)}>
+                <span className="service-pointer-icon" aria-hidden="true">{servicesExpanded ? '👆' : '👇'}</span>
+                <span>{servicesExpanded ? 'Hide services' : 'Explore services'}</span>
+              </button>
+              <Link className="home-services-all" to="/services">All services <span aria-hidden="true">→</span></Link>
+            </div>
           </div>
-          <div className="home-service-grid">
-            {services.map((s, index) => (
-              <article className={`home-service-card${s.emergency ? ' is-emergency' : ''}`} key={s.id}>
-                <div className="home-service-top">
-                  <span className="home-service-icon" aria-hidden="true">{serviceIcon(s)}</span>
-                  {s.emergency
-                    ? <span className="home-service-emergency">24-hour care</span>
-                    : <span className="home-service-index">ADARE · {String(index + 1).padStart(2, '0')}</span>}
-                </div>
-                <span className={`tag home-service-department${s.emergency ? ' red' : ''}`}>{s.department || 'General care'}</span>
-                <h3>{s.name}</h3>
-                <p className="home-service-description">{s.description}</p>
-                <div className="home-service-details">
-                  <span aria-label="Available days">◷ {s.available_days || 'Contact the hospital'}</span>
-                  {s.working_hours && <span>{s.working_hours}</span>}
-                </div>
-                <Link className="home-service-link" to="/services" aria-label={`Explore ${s.name}`}>
-                  Explore service <span aria-hidden="true">↗</span>
-                </Link>
-              </article>
-            ))}
-            {!services.length && [...Array(6)].map((_, i) => <div key={i} className="skeleton" style={{ height: 160 }} />)}
+          <div id="home-services-content" className={`home-services-content${servicesExpanded ? ' is-open' : ''}`} hidden={!servicesExpanded}>
+            <div className="service-filter-row" role="group" aria-label="Filter services by department">
+              {serviceFilters.map(filter => (
+                <button type="button" key={filter.id}
+                  className={`service-filter-pill${serviceCategory === filter.id ? ' is-active' : ''}`}
+                  aria-pressed={serviceCategory === filter.id}
+                  onClick={() => setServiceCategory(filter.id)}>
+                  {filter.label}
+                </button>
+              ))}
+            </div>
+            {departmentsError && <p className="alert error" role="alert">Could not load department filters: {departmentsError}</p>}
+            {servicesError && <p className="alert error" role="alert">Could not load hospital services: {servicesError}</p>}
+            <div className="home-service-grid" aria-live="polite">
+              {!servicesLoaded && [...Array(6)].map((_, index) => <div key={index} className="skeleton" style={{ height: 230 }} />)}
+              {servicesLoaded && !servicesError && visibleServices.map((service, index) => {
+                const yellowFever = service.slug === 'yellow-fever-vaccination';
+                return (
+                  <article className={`home-service-card${service.emergency ? ' is-emergency' : ''}`} key={service.id}>
+                    <div className="home-service-top">
+                      <span className="home-service-icon" aria-hidden="true">{serviceIcon(service)}</span>
+                      {yellowFever
+                        ? <span className="home-service-index">Step 03</span>
+                        : service.emergency
+                          ? <span className="home-service-emergency">24-hour care</span>
+                          : <span className="home-service-index">ADARE · {String(index + 1).padStart(2, '0')}</span>}
+                    </div>
+                    {!yellowFever && <span className={`tag home-service-department${service.emergency ? ' red' : ''}`}>{service.department || 'General care'}</span>}
+                    <h3>{service.name}</h3>
+                    <p className="home-service-description">{service.description}</p>
+                    <div className="home-service-details">
+                      <span aria-label="Available days">◷ {service.available_days || 'Contact the hospital'}</span>
+                      {service.working_hours && <span>{service.working_hours}</span>}
+                    </div>
+                    <Link className="home-service-link"
+                      to={yellowFever
+                        ? `/appointments?service=${encodeURIComponent(service.id)}#yellow-fever-vaccination`
+                        : service.bookable
+                          ? `/appointments?service=${encodeURIComponent(service.id)}`
+                          : '/services'}
+                      aria-label={yellowFever ? 'Book Yellow Fever Vaccination at step 03' : `Explore ${service.name}`}>
+                      {yellowFever ? 'Go to vaccination step 03' : service.bookable ? 'Request appointment' : 'Explore service'}
+                      <span aria-hidden="true">↗</span>
+                    </Link>
+                  </article>
+                );
+              })}
+              {servicesLoaded && !servicesError && visibleServices.length === 0 && (
+                <p className="muted service-empty" role="status">No services are listed in this department yet.</p>
+              )}
+            </div>
           </div>
         </div>
       </section>

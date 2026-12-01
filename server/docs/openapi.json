@@ -113,6 +113,20 @@
       "get": { "security": [{ "bearerAuth": [] }], "summary": "List staff (admin)", "responses": { "200": { "description": "Users" } } },
       "post": { "security": [{ "bearerAuth": [] }], "summary": "Create staff user (admin)", "responses": { "201": { "description": "User" } } }
     },
+    "/admin/users/{id}": {
+      "patch": { "security": [{ "bearerAuth": [] }], "summary": "Update, enable, disable, reset, or soft-delete a staff user; super-admin accounts are restricted", "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }], "responses": { "200": { "description": "User updated" }, "403": { "description": "Super-administrator permission required" } } }
+    },
+    "/admin/doctors": {
+      "post": { "security": [{ "bearerAuth": [] }], "summary": "Add a doctor to the public directory (hospital administrator)", "responses": { "201": { "description": "Doctor added" }, "403": { "description": "Hospital administrator permission required" } } }
+    },
+    "/admin/doctors/{id}": {
+      "patch": { "security": [{ "bearerAuth": [] }], "summary": "Edit a doctor profile", "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }], "responses": { "200": { "description": "Doctor updated" }, "404": { "description": "Active doctor not found" } } },
+      "delete": { "security": [{ "bearerAuth": [] }], "summary": "Remove a doctor from the public directory without deleting appointment history", "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }], "responses": { "200": { "description": "Doctor removed" }, "404": { "description": "Active doctor not found" } } }
+    },
+    "/admin/settings": {
+      "get": { "security": [{ "bearerAuth": [] }], "summary": "Read staff-editable hospital settings", "responses": { "200": { "description": "Settings" } } },
+      "patch": { "security": [{ "bearerAuth": [] }], "summary": "Update a hospital setting, including validated homepage impact statistics", "responses": { "200": { "description": "Setting updated" }, "422": { "description": "Invalid setting value" } } }
+    },
     "/admin/news": { "get": { "security": [{ "bearerAuth": [] }], "summary": "CMS: list articles" }, "post": { "security": [{ "bearerAuth": [] }], "summary": "CMS: create article" } },
     "/admin/audit": { "get": { "security": [{ "bearerAuth": [] }], "summary": "Audit log (admin only)", "responses": { "200": { "description": "Log entries" } } } },
     "/events": { "get": { "security": [{ "bearerAuth": [] }], "summary": "SSE stream: appointment / payment / notification events", "responses": { "200": { "description": "text/event-stream" } } } }

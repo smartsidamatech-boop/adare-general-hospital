@@ -46,7 +46,9 @@ export default function Services() {
         {sorted?.map(s => (
           <div className="card" key={s.id}>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <span className="tag">{s.department || 'General'}</span>
+              {s.slug === 'yellow-fever-vaccination'
+                ? <span className="tag ochre">Step 03</span>
+                : <span className="tag">{s.department || 'General'}</span>}
               {s.emergency && <span className="tag red">24/7</span>}
               {s.bookable && <span className="tag green">Bookable</span>}
             </div>
@@ -55,7 +57,14 @@ export default function Services() {
             <p className="meta" style={{ margin: '10px 0' }}>
               {s.available_days} · {s.working_hours}{s.location ? ` · ${s.location}` : ''}
             </p>
-            {s.bookable && <Link className="btn btn-outline btn-sm" to={`/appointments?service=${s.id}`}>Book appointment</Link>}
+            {s.bookable && (
+              <Link className="btn btn-outline btn-sm"
+                to={s.slug === 'yellow-fever-vaccination'
+                  ? `/appointments?service=${encodeURIComponent(s.id)}#yellow-fever-vaccination`
+                  : `/appointments?service=${encodeURIComponent(s.id)}`}>
+                {s.slug === 'yellow-fever-vaccination' ? 'Go to vaccination step 03' : 'Book appointment'}
+              </Link>
+            )}
           </div>
         ))}
         {sorted?.length === 0 && <p className="muted">No services match your search.</p>}

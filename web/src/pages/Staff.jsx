@@ -898,37 +898,64 @@ function LeadershipView({ toast }) {
 function UsersView({ toast }) {
   const [rows, setRows] = useState([]);
   const [form, setForm] = useState({ username: '', full_name: '', role: 'receptionist', password: '' });
+  const [editingId, setEditingId] = useState(null);
+  const canCreateSuperAdmin = auth.user?.role === 'super_admin';
   const load = useCallback(() => get('/admin/users').then(d => setRows(d.users)).catch(e => toast(e.message)), [toast]);
   useEffect(() => { load(); }, [load]);
   const create = async (e) => {
     e.preventDefault();
-    try { await post('/admin/users', form); toast('User created'); setForm({ username: '', full_name: '', role: 'receptionist', password: '' }); load(); }
+    try {
+      if (editingId === null) {
+        await post('/admin/users', form);
+        toast('User created');
+      } else {
+        await patch(`/admin/users/${editingId}`, { action: 'update', full_name: form.full_name, role: form.role });
+        toast('User updated');
+      }
+      setEditingId(null);
+      setForm({ username: '', full_name: '', role: 'receptionist', password: '' });
+      load();
+    }
     catch (err) { toast(err.message); }
   };
   const act = async (u, action) => {
     if (action === 'disable' && !confirm(`Disable ${u.username}?`)) return;
+    if (action === 'delete' && !confirm(`Delete ${u.username}? This removes the account from staff lists but preserves audit history.`)) return;
     let body = { action };
     if (action === 'reset_password') {
       const pw = prompt('New temporary password (min 10 chars):');
       if (!pw) return;
       body.password = pw;
     }
-    try { await patch(`/admin/users/${u.id}`, body); toast('User updated'); load(); }
+    try { await patch(`/admin/users/${u.id}`, body); toast(action === 'delete' ? 'User deleted' : 'User updated'); load(); }
     catch (e) { toast(e.message); }
+  };
+  const edit = user => {
+    setEditingId(user.id);
+    setForm({ username: user.username, full_name: user.full_name, role: user.role, password: '' });
+  };
+  const cancelEdit = () => {
+    setEditingId(null);
+    setForm({ username: '', full_name: '', role: 'receptionist', password: '' });
   };
   return (
     <>
       <div className="panel">
-        <h3>Create staff user</h3>
+        <h3>{editingId === null ? 'Create staff user' : 'Edit staff user'}</h3>
         <form onSubmit={create} className="form-grid">
-          <div className="field"><label>Username *</label><input required pattern="[a-z0-9._-]{3,60}" value={form.username} onChange={e => setForm(f => ({ ...f, username: e.target.value }))} /></div>
+          <div className="field"><label>Username *</label><input required pattern="[a-z0-9._-]{3,60}" value={form.username} disabled={editingId !== null} onChange={e => setForm(f => ({ ...f, username: e.target.value }))} /></div>
           <div className="field"><label>Full name *</label><input required value={form.full_name} onChange={e => setForm(f => ({ ...f, full_name: e.target.value }))} /></div>
           <div className="field"><label>Role *</label>
             <select value={form.role} onChange={e => setForm(f => ({ ...f, role: e.target.value }))}>
-              {['receptionist', 'doctor', 'nurse', 'pharmacy', 'laboratory', 'finance', 'content_manager', 'hr_admin', 'hospital_admin'].map(r => <option key={r}>{r}</option>)}
+              {['receptionist', 'doctor', 'nurse', 'pharmacy', 'laboratory', 'finance', 'content_manager', 'hr_admin', 'hospital_admin',
+                ...(canCreateSuperAdmin ? ['super_admin'] : [])].map(r => <option key={r}>{r}</option>)}
             </select></div>
-          <div className="field"><label>Temp password * (min 10)</label><input required minLength={10} value={form.password} onChange={e => setForm(f => ({ ...f, password: e.target.value }))} /></div>
-          <div className="full"><button className="btn btn-primary btn-sm">Create user</button></div>
+          {editingId === null && <div className="field"><label>Temp password * (min 10)</label><input type="password" autoComplete="new-password" required minLength={10} value={form.password} onChange={e => setForm(f => ({ ...f, password: e.target.value }))} /></div>}
+          {form.role === 'super_admin' && <p className="muted full">Only a super administrator can create or manage super administrator accounts.</p>}
+          <div className="full">
+            <button className="btn btn-primary btn-sm">{editingId === null ? 'Create user' : 'Save changes'}</button>
+            {editingId !== null && <button type="button" className="btn btn-outline btn-sm" style={{ marginInlineStart: 8 }} onClick={cancelEdit}>Cancel</button>}
+          </div>
         </form>
       </div>
       <div className="panel">
@@ -942,8 +969,10 @@ function UsersView({ toast }) {
                 <td className="muted">{u.last_login_at ? new Date(u.last_login_at).toLocaleString() : 'never'}</td>
                 <td><span className={`status-pill ${u.is_active ? 'st-CONFIRMED' : 'st-REJECTED'}`}>{u.is_active ? 'active' : 'disabled'}</span></td>
                 <td><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  <button className="btn btn-outline btn-sm" onClick={() => act(u, 'reset_password')}>Reset pw</button>
-                  <button className="btn btn-outline btn-sm" onClick={() => act(u, u.is_active ? 'disable' : 'enable')}>{u.is_active ? 'Disable' : 'Enable'}</button>
+                  {(canCreateSuperAdmin || u.role !== 'super_admin') && <button className="btn btn-outline btn-sm" onClick={() => edit(u)}>Edit</button>}
+                  <button className="btn btn-outline btn-sm" disabled={!canCreateSuperAdmin && u.role === 'super_admin'} onClick={() => act(u, 'reset_password')}>Reset pw</button>
+                  <button className="btn btn-outline btn-sm" disabled={u.id === auth.user?.id || (!canCreateSuperAdmin && u.role === 'super_admin')} onClick={() => act(u, u.is_active ? 'disable' : 'enable')}>{u.is_active ? 'Disable' : 'Enable'}</button>
+                  <button className="btn btn-outline btn-sm doctor-delete-button" disabled={u.id === auth.user?.id || (!canCreateSuperAdmin && u.role === 'super_admin')} onClick={() => act(u, 'delete')}>Delete</button>
                 </div></td>
               </tr>
             ))}
@@ -1019,10 +1048,85 @@ function ProcurementView({ toast }) {
   </>;
 }
 
+const emptyDoctorForm = {
+  full_name: '', title: '', specialty: '', department_id: '',
+  qualifications: '', languages: 'Amharic, English',
+  working_days: 'Mon–Fri', working_hours: '8:00–17:00',
+  accepts_appointments: true, biography: '',
+};
+
 function DoctorImagesView({ toast }) {
   const [rows, setRows] = useState([]);
+  const [departments, setDepartments] = useState([]);
+  const [departmentError, setDepartmentError] = useState('');
+  const [formError, setFormError] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [editingDoctorId, setEditingDoctorId] = useState(null);
+  const [deletingDoctorId, setDeletingDoctorId] = useState(null);
+  const [form, setForm] = useState({ ...emptyDoctorForm });
+  const canAddDoctor = ['hospital_admin', 'super_admin'].includes(auth.user?.role);
   const load = useCallback(() => get('/doctors').then(d => setRows(d.doctors || [])).catch(e => toast(e.message)), [toast]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!canAddDoctor) return;
+    get('/departments').then(data => setDepartments(data.departments || [])).catch(error => setDepartmentError(error.message));
+  }, [canAddDoctor]);
+  const saveDoctor = async event => {
+    event.preventDefault();
+    if (!canAddDoctor || creating) return;
+    const doctorId = editingDoctorId;
+    setCreating(true);
+    setFormError('');
+    try {
+      const payload = { ...form, department_id: form.department_id ? Number(form.department_id) : null };
+      const data = doctorId
+        ? await patch(`/admin/doctors/${doctorId}`, payload)
+        : await post('/admin/doctors', payload);
+      setEditingDoctorId(null);
+      setForm({ ...emptyDoctorForm });
+      toast(`${data.doctor.full_name} ${doctorId ? 'updated' : 'added to the doctor directory'}`);
+      load();
+    } catch (error) {
+      setFormError(error.message);
+    } finally {
+      setCreating(false);
+    }
+  };
+  const editDoctor = doctor => {
+    setEditingDoctorId(doctor.id);
+    setForm({
+      full_name: doctor.full_name,
+      title: doctor.title || '',
+      specialty: doctor.specialty || '',
+      department_id: doctor.department_id ? String(doctor.department_id) : '',
+      qualifications: doctor.qualifications || '',
+      languages: doctor.languages || '',
+      working_days: doctor.working_days || '',
+      working_hours: doctor.working_hours || '',
+      accepts_appointments: Boolean(doctor.accepts_appointments),
+      biography: doctor.biography || '',
+    });
+    setFormError('');
+  };
+  const cancelEdit = () => {
+    setEditingDoctorId(null);
+    setForm({ ...emptyDoctorForm });
+    setFormError('');
+  };
+  const deleteDoctor = async doctor => {
+    if (!canAddDoctor || !window.confirm(`Remove ${doctor.full_name} from the public doctor directory? Existing appointments will be retained.`)) return;
+    setDeletingDoctorId(doctor.id);
+    try {
+      await api(`/admin/doctors/${doctor.id}`, { method: 'DELETE' });
+      if (editingDoctorId === doctor.id) cancelEdit();
+      toast(`${doctor.full_name} removed from the public directory`);
+      load();
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      setDeletingDoctorId(null);
+    }
+  };
   const upload = async (doctor, file) => {
     if (!file) return;
     const body = new FormData(); body.append('photo', file);
@@ -1031,9 +1135,100 @@ function DoctorImagesView({ toast }) {
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || 'Upload failed.');
       toast(`Photo uploaded for ${doctor.full_name}`); load();
-    } catch (e) { toast(e.message); }
+    } catch (error) { toast(error.message); }
   };
-  return <div className="panel"><h3>Doctor images</h3><p className="muted" style={{ marginBottom: 14 }}>Upload the hospital-approved portrait for each doctor. JPEG, PNG and WebP up to 5 MB.</p><div className="table-wrap"><table><thead><tr><th>Doctor</th><th>Current image</th><th>Upload</th></tr></thead><tbody>{rows.map(doctor => <tr key={doctor.id}><td><strong>{doctor.full_name}</strong><br /><span className="muted">{doctor.title}</span></td><td>{doctor.photo_path ? <img src={doctor.photo_path} alt="" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: '50%' }} /> : <span className="muted">No photo</span>}</td><td><input type="file" accept="image/jpeg,image/png,image/webp" aria-label={`Upload photo for ${doctor.full_name}`} onChange={e => upload(doctor, e.target.files?.[0])} /></td></tr>)}</tbody></table></div></div>;
+  return (
+    <>
+      <div className="panel">
+        <h3>Doctor images</h3>
+        <p className="muted" style={{ marginBottom: 14 }}>Upload hospital-approved portraits for doctors. JPEG, PNG and WebP up to 5 MB.</p>
+        {canAddDoctor && (
+          <form className="doctor-create-form" onSubmit={saveDoctor}>
+            <h4>{editingDoctorId ? `Edit ${rows.find(doctor => doctor.id === editingDoctorId)?.full_name || 'doctor'}` : 'Add a doctor'}</h4>
+            <p className="muted">Hospital administrators can add or edit a professional profile, then upload the portrait below.</p>
+            {departmentError && <div className="alert error" role="alert">Departments could not be loaded: {departmentError}</div>}
+            {formError && <div className="alert error" role="alert">{formError}</div>}
+            <div className="doctor-create-grid">
+              <div className="field">
+                <label htmlFor="doctor-full-name">Full name *</label>
+                <input id="doctor-full-name" required minLength={2} maxLength={150} value={form.full_name}
+                  onChange={event => setForm(current => ({ ...current, full_name: event.target.value }))} />
+              </div>
+              <div className="field">
+                <label htmlFor="doctor-title">Professional title</label>
+                <input id="doctor-title" maxLength={120} placeholder="e.g. General Surgeon" value={form.title}
+                  onChange={event => setForm(current => ({ ...current, title: event.target.value }))} />
+              </div>
+              <div className="field">
+                <label htmlFor="doctor-specialty">Specialty</label>
+                <input id="doctor-specialty" maxLength={150} value={form.specialty}
+                  onChange={event => setForm(current => ({ ...current, specialty: event.target.value }))} />
+              </div>
+              <div className="field">
+                <label htmlFor="doctor-department">Department</label>
+                <select id="doctor-department" value={form.department_id}
+                  onChange={event => setForm(current => ({ ...current, department_id: event.target.value }))}>
+                  <option value="">No department selected</option>
+                  {departments.map(department => <option key={department.id} value={department.id}>{department.name}</option>)}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="doctor-qualifications">Qualifications</label>
+                <input id="doctor-qualifications" maxLength={255} value={form.qualifications}
+                  onChange={event => setForm(current => ({ ...current, qualifications: event.target.value }))} />
+              </div>
+              <div className="field">
+                <label htmlFor="doctor-languages">Languages</label>
+                <input id="doctor-languages" maxLength={150} value={form.languages}
+                  onChange={event => setForm(current => ({ ...current, languages: event.target.value }))} />
+              </div>
+              <div className="field">
+                <label htmlFor="doctor-working-days">Working days</label>
+                <input id="doctor-working-days" maxLength={120} value={form.working_days}
+                  onChange={event => setForm(current => ({ ...current, working_days: event.target.value }))} />
+              </div>
+              <div className="field">
+                <label htmlFor="doctor-working-hours">Working hours</label>
+                <input id="doctor-working-hours" maxLength={120} value={form.working_hours}
+                  onChange={event => setForm(current => ({ ...current, working_hours: event.target.value }))} />
+              </div>
+              <div className="field doctor-create-wide">
+                <label htmlFor="doctor-biography">Biography</label>
+                <textarea id="doctor-biography" maxLength={5000} rows={3} value={form.biography}
+                  onChange={event => setForm(current => ({ ...current, biography: event.target.value }))} />
+              </div>
+              <label className="doctor-create-appointments">
+                <input type="checkbox" checked={form.accepts_appointments}
+                  onChange={event => setForm(current => ({ ...current, accepts_appointments: event.target.checked }))} />
+                Accepts online appointments
+              </label>
+            </div>
+            <button type="submit" className="btn btn-primary btn-sm" disabled={creating}>
+              {creating ? 'Saving doctor…' : editingDoctorId ? 'Save changes' : 'Add doctor'}
+            </button>
+            {editingDoctorId !== null && <button type="button" className="btn btn-outline btn-sm" style={{ marginInlineStart: 8 }} onClick={cancelEdit}>Cancel</button>}
+          </form>
+        )}
+      </div>
+      <div className="panel">
+        <h3>Current doctor portraits</h3>
+        <div className="table-wrap"><table><thead><tr><th>Doctor</th><th>Current image</th><th>Upload</th><th>Profile actions</th></tr></thead><tbody>
+          {rows.map(doctor => (
+            <tr key={doctor.id}>
+              <td><strong>{doctor.full_name}</strong><br /><span className="muted">{doctor.title}</span></td>
+              <td>{doctor.photo_path ? <img src={doctor.photo_path} alt="" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: '50%' }} /> : <span className="muted">No photo</span>}</td>
+              <td><input type="file" accept="image/jpeg,image/png,image/webp" aria-label={`Upload photo for ${doctor.full_name}`} onChange={event => upload(doctor, event.target.files?.[0])} /></td>
+              <td>{canAddDoctor ? <div className="doctor-profile-actions">
+                <button type="button" className="btn btn-outline btn-sm" disabled={creating || deletingDoctorId !== null} onClick={() => editDoctor(doctor)}>Edit</button>
+                <button type="button" className="btn btn-outline btn-sm doctor-delete-button" disabled={deletingDoctorId !== null} onClick={() => deleteDoctor(doctor)}>{deletingDoctorId === doctor.id ? 'Removing…' : 'Delete'}</button>
+              </div> : <span className="muted">—</span>}</td>
+            </tr>
+          ))}
+          {!rows.length && <tr><td colSpan={4} className="muted">No active doctors found.</td></tr>}
+        </tbody></table></div>
+      </div>
+    </>
+  );
 }
 
 /* -------------------- Reports -------------------- */
@@ -1143,14 +1338,27 @@ function ReportsView({ toast }) {
   );
 }
 
+const impactStatFields = [
+  { key: 'stat_years_of_service', label: 'Years of service', type: 'number' },
+  { key: 'stat_departments', label: 'Medical departments', type: 'number' },
+  { key: 'stat_health_professionals', label: 'Healthcare professionals', type: 'number' },
+  { key: 'stat_opd_attendances', label: 'OPD attendances (latest year)', type: 'number' },
+  { key: 'stat_emergency_visits', label: 'Emergency visits (same year)', type: 'number' },
+  { key: 'stat_emergency_availability', label: 'Emergency availability', type: 'text', placeholder: '24/7' },
+];
+
 function SettingsView({ toast }) {
   const [heartbeat, setHeartbeat] = useState(null);
+  const [impactStats, setImpactStats] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [savingStat, setSavingStat] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
     get('/settings').then(data => {
-      setHeartbeat(data.settings?.site_heartbeat === 'true');
+      const settings = data.settings || {};
+      setHeartbeat(settings.site_heartbeat === 'true');
+      setImpactStats(Object.fromEntries(impactStatFields.map(({ key }) => [key, settings[key] ?? ''])));
     }).catch(err => setError(err.message));
   }, []);
 
@@ -1171,28 +1379,80 @@ function SettingsView({ toast }) {
     }
   };
 
+  const saveImpactStat = async field => {
+    if (!impactStats || savingStat) return;
+    const value = String(impactStats[field.key] ?? '').trim();
+    const valid = field.type === 'number'
+      ? /^\d{1,15}$/.test(value)
+      : value.length > 0 && value.length <= 40 && !/[\r\n]/.test(value);
+    if (!valid) {
+      setError(field.type === 'number'
+        ? `${field.label} must be a non-negative whole number.`
+        : `${field.label} must be 1–40 characters on one line.`);
+      return;
+    }
+
+    setSavingStat(field.key);
+    setError('');
+    try {
+      await patch('/admin/settings', { key: field.key, value });
+      toast(`${field.label} updated`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSavingStat('');
+    }
+  };
+
   return (
-    <div className="panel">
-      <h3>Website appearance</h3>
-      <p className="muted" style={{ marginBottom: 16 }}>
-        Control the animated heartbeat effect shown across the public hospital website.
-      </p>
-      {error && <div className="alert error" role="alert" style={{ marginBottom: 14 }}>{error}</div>}
-      <div className="site-setting-row">
-        <div>
-          <strong>Heartbeat animation</strong>
-          <p className="muted" style={{ fontSize: 13 }}>
-            {heartbeat === null ? 'Loading setting…' : heartbeat ? 'Currently visible to website visitors.' : 'Currently hidden from website visitors.'}
-          </p>
-        </div>
-        <button type="button" className={`site-setting-toggle ${heartbeat ? 'on' : ''}`}
-          role="switch" aria-checked={heartbeat === true} aria-label="Heartbeat animation"
-          disabled={heartbeat === null || busy} onClick={toggleHeartbeat}>
-          <span />
-          {busy ? 'Saving…' : heartbeat ? 'On' : 'Off'}
-        </button>
+    <>
+      <div className="panel">
+        <h3>Homepage impact statistics</h3>
+        <p className="muted" style={{ marginBottom: 16 }}>
+          Only hospital and super administrators can update these public homepage figures. Changes are visible to visitors after the page refreshes.
+        </p>
+        {error && <div className="alert error" role="alert" style={{ marginBottom: 14 }}>{error}</div>}
+        {impactStats === null ? <p className="muted">Loading statistics…</p> : (
+          <div className="impact-stat-grid">
+            {impactStatFields.map(field => (
+              <div className="impact-stat-editor" key={field.key}>
+                <div className="field">
+                  <label htmlFor={`impact-${field.key}`}>{field.label}</label>
+                  <input id={`impact-${field.key}`} type={field.type} min={field.type === 'number' ? '0' : undefined}
+                    step={field.type === 'number' ? '1' : undefined} maxLength={field.type === 'text' ? 40 : undefined}
+                    placeholder={field.placeholder} value={impactStats[field.key]}
+                    onChange={event => setImpactStats(stats => ({ ...stats, [field.key]: event.target.value }))} />
+                </div>
+                <button type="button" className="btn btn-primary btn-sm"
+                  disabled={savingStat !== ''} onClick={() => saveImpactStat(field)}>
+                  {savingStat === field.key ? 'Saving…' : 'Save'}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
-    </div>
+      <div className="panel">
+        <h3>Website appearance</h3>
+        <p className="muted" style={{ marginBottom: 16 }}>
+          Control the animated heartbeat effect shown across the public hospital website.
+        </p>
+        <div className="site-setting-row">
+          <div>
+            <strong>Heartbeat animation</strong>
+            <p className="muted" style={{ fontSize: 13 }}>
+              {heartbeat === null ? 'Loading setting…' : heartbeat ? 'Currently visible to website visitors.' : 'Currently hidden from website visitors.'}
+            </p>
+          </div>
+          <button type="button" className={`site-setting-toggle ${heartbeat ? 'on' : ''}`}
+            role="switch" aria-checked={heartbeat === true} aria-label="Heartbeat animation"
+            disabled={heartbeat === null || busy} onClick={toggleHeartbeat}>
+            <span />
+            {busy ? 'Saving…' : heartbeat ? 'On' : 'Off'}
+          </button>
+        </div>
+      </div>
+    </>
   );
 }
 

@@ -14,7 +14,7 @@ const fallbackSettings = {
   hospital_tagline: 'Compassionate Care. Professional Excellence. Better Health.',
   phone_emergency: '046 221 1661',
   stat_years_of_service: '65', stat_departments: '12', stat_health_professionals: '461',
-  stat_opd_attendances: '183759', stat_emergency_visits: '39253',
+  stat_opd_attendances: '183759', stat_emergency_visits: '39253', stat_emergency_availability: '24/7',
 };
 const fallbackServices = [
   { id: 'emergency', slug: 'emergency-care', name: 'Emergency & Trauma Care', description: 'Immediate care for injuries, trauma and sudden medical conditions.', available_days: 'Every day', working_hours: '24 hours', emergency: true, bookable: false, department: 'Emergency & Trauma Unit' },
@@ -81,7 +81,7 @@ publicRouter.get('/doctors', wrap(async (req, res) => {
   if (req.query.department) { params.push(req.query.department); where.push(`d.slug = $${params.length}`); }
   let rows;
   try { rows = (await q(
-    `SELECT doc.id, doc.slug, doc.full_name, doc.title, doc.specialty, doc.qualifications,
+    `SELECT doc.id, doc.slug, doc.full_name, doc.title, doc.specialty, doc.department_id, doc.qualifications,
             doc.languages, doc.working_days, doc.working_hours, doc.accepts_appointments,
             doc.biography, doc.photo_path, d.name AS department, d.slug AS department_slug
      FROM doctors doc LEFT JOIN departments d ON d.id = doc.department_id

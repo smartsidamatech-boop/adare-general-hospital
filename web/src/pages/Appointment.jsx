@@ -195,6 +195,14 @@ export default function Appointment() {
   const [status, setStatus] = useState({ reference: '', phone: '', result: null, error: '' });
 
   useEffect(() => {
+    if (window.location.hash !== '#yellow-fever-vaccination') return undefined;
+    const frame = requestAnimationFrame(() => {
+      document.getElementById('yellow-fever-vaccination')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  useEffect(() => {
     document.title = 'Book an Appointment — Adare General Hospital';
     get('/departments').then(d => setDepartments(d.departments || []));
     get('/doctors').then(d => setDoctors(d.doctors || []));
@@ -324,7 +332,7 @@ export default function Appointment() {
         </div>
       </section>
 
-      <div className="appointment-section-heading" style={{ marginTop: 30 }}>
+      <div id="yellow-fever-vaccination" className="appointment-section-heading" style={{ marginTop: 30, scrollMarginTop: 24 }}>
         <span className="appointment-section-icon" aria-hidden="true">03</span>
         <div><span>LET’S GET YOU STARTED</span><h2>Appointment request</h2></div>
       </div>
