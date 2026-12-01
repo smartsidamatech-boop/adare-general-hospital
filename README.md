@@ -42,6 +42,13 @@ cd web && npm install && npx vite
 
 `npm run seed` is for development only. Never run it in production; create the first staff account with `scripts/create-admin.js`. To create or reset a super administrator, use `scripts/set-admin.js` with `ADMIN_USERNAME` and `ADMIN_PASSWORD` set in the process environment. Run it only against the intended database over a private connection; never put passwords in source code or command-line arguments.
 
+## Node buildpack deployment
+
+The root npm workspace builds the React app and starts the API as one service.
+Run `npm ci`, `npm run build`, then `npm start`. For managed PostgreSQL databases
+that assign an isolated schema, set `DATABASE_SCHEMA` to that existing schema;
+the API and migrations use it as their PostgreSQL search path.
+
 ## Production (Docker)
 
 ```bash

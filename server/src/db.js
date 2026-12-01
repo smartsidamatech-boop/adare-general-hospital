@@ -3,7 +3,10 @@ import { config } from './config.js';
 
 export const pool = new pg.Pool({
   connectionString: config.databaseUrl,
-  options: '-c client_encoding=WIN1252',
+  options: [
+    config.databaseSchema ? `-c search_path=${config.databaseSchema}` : '',
+    '-c client_encoding=WIN1252',
+  ].filter(Boolean).join(' '),
   max: 10,
 });
 

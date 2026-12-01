@@ -18,7 +18,7 @@ export async function runMigrations(closePool = true) {
     )`);
     const migrationState = await pool.query('SELECT filename FROM schema_migrations');
     if (!migrationState.rowCount) {
-      const existingCore = await pool.query("SELECT to_regclass('public.users') AS table_name");
+      const existingCore = await pool.query("SELECT to_regclass('users') AS table_name");
       if (existingCore.rows[0].table_name) {
         const legacyMigrations = migrations.filter(name => Number(name.slice(0, 3)) < 7);
         for (const migration of legacyMigrations) {

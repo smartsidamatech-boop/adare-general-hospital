@@ -45,3 +45,16 @@ test('accepts configured database URL and long token secrets', () => {
     refreshSecret: 'b'.repeat(64),
   }, () => assert.doesNotThrow(validateConfig));
 });
+
+test('accepts a safe managed database schema and rejects invalid identifiers', () => {
+  withConfig({
+    databaseUrl: 'postgres://user:password@localhost/database',
+    databaseSchema: 'adare_app',
+    jwtSecret: 'a'.repeat(64),
+    refreshSecret: 'b'.repeat(64),
+  }, () => assert.doesNotThrow(validateConfig));
+
+  withConfig({
+    databaseSchema: 'adare_app; DROP SCHEMA public',
+  }, () => assert.throws(validateConfig, /DATABASE_SCHEMA must be a lowercase PostgreSQL identifier/));
+});

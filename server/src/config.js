@@ -18,6 +18,7 @@ export const config = {
   env: process.env.NODE_ENV || 'development',
   port: Number(process.env.PORT || 4000),
   databaseUrl: process.env.DATABASE_URL || '',
+  databaseSchema: process.env.DATABASE_SCHEMA || '',
   jwtSecret: process.env.JWT_SECRET || '',
   refreshSecret: process.env.REFRESH_TOKEN_SECRET || '',
   accessTtl: process.env.ACCESS_TTL || '15m',
@@ -52,6 +53,10 @@ export const config = {
 };
 
 export function validateConfig() {
+  if (config.databaseSchema && !/^[a-z_][a-z0-9_]*$/.test(config.databaseSchema)) {
+    throw new Error('DATABASE_SCHEMA must be a lowercase PostgreSQL identifier.');
+  }
+
   const required = [
     ['DATABASE_URL', config.databaseUrl],
     ['JWT_SECRET', config.jwtSecret],
