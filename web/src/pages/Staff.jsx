@@ -1,6 +1,7 @@
 // Staff application: receptionist queue (real-time SSE), patients, payments,
 // news CMS, users, audit, reports — role-aware navigation, server-enforced RBAC.
 import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { api, get, post, patch, auth, connectEvents } from '../lib/api.js';
 import HRCredentialsView from '../components/HRCredentialsView.jsx';
 
@@ -35,6 +36,8 @@ function Login({ onDone }) {
   const [f, setF] = useState({ username: '', password: '' });
   const [state, setState] = useState({ busy: false, error: '' });
   const [showPassword, setShowPassword] = useState(false);
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [recoveryState, setRecoveryState] = useState({ busy: false, error: '', message: '' });
 
   const finish = (d) => {
     auth.set(d);
@@ -52,6 +55,16 @@ function Login({ onDone }) {
           ? 'Unable to reach the login service. Check your connection and try again.'
           : err.message,
       });
+    }
+  };
+  const requestReset = async (e) => {
+    e.preventDefault();
+    setRecoveryState({ busy: true, error: '', message: '' });
+    try {
+      const result = await post('/auth/password-reset/request', {});
+      setRecoveryState({ busy: false, error: '', message: result.message });
+    } catch (err) {
+      setRecoveryState({ busy: false, error: err.message, message: '' });
     }
   };
 
@@ -79,6 +92,24 @@ function Login({ onDone }) {
         </section>
 
         <div className="staff-login__content">
+          {recoveryMode ? (
+            <form onSubmit={requestReset} className="staff-login__card">
+              <div className="staff-login__card-mark" aria-hidden="true">✦</div>
+              <span className="staff-login__card-kicker">ACCOUNT RECOVERY</span>
+              <h2>Reset administrator password</h2>
+              <p className="muted staff-login__hint">Send a one-time reset link to the configured administrator recovery email.</p>
+              {recoveryState.error && <div className="alert error staff-login__error" role="alert">{recoveryState.error}</div>}
+              {recoveryState.message && <div className="alert success" role="status">{recoveryState.message}</div>}
+              <button className="btn btn-primary staff-login__submit" disabled={recoveryState.busy}>
+                {recoveryState.busy ? 'Sending…' : 'Send reset link'} <span aria-hidden="true">→</span>
+              </button>
+              <button type="button" className="btn btn-ghost staff-login__submit"
+                onClick={() => setRecoveryMode(false)} disabled={recoveryState.busy}>
+                Back to sign in
+              </button>
+            </form>
+          ) : (
+          <>
           {state.error && <div className="alert error staff-login__error" role="alert">{state.error}</div>}
           <form onSubmit={submit} className="staff-login__card">
             <div className="staff-login__card-mark" aria-hidden="true">✦</div>
@@ -101,8 +132,14 @@ function Login({ onDone }) {
             <button className="btn btn-primary staff-login__submit" disabled={state.busy}>
               {state.busy ? 'Signing in…' : 'Sign in securely'} <span aria-hidden="true">→</span>
             </button>
+            <button type="button" className="btn btn-ghost staff-login__submit"
+              onClick={() => { setRecoveryMode(true); setRecoveryState({ busy: false, error: '', message: '' }); }}>
+              Forgot password?
+            </button>
             <p className="staff-login__security"><span aria-hidden="true">▣</span> Your password is protected and never displayed.</p>
           </form>
+          </>
+          )}
 
           <div className="staff-login__patient">
             <div><strong>Here to manage your own care?</strong><p>Use the patient portal to book visits and follow your appointments.</p></div>
@@ -111,6 +148,76 @@ function Login({ onDone }) {
         </div>
       </div>
       <footer className="staff-login__footer">Adare General Hospital <span>·</span> Hawassa, Sidama Region, Ethiopia</footer>
+    </main>
+  );
+}
+
+function ResetPassword({ token }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [resetToken] = useState(token);
+  const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [state, setState] = useState({ busy: false, error: '', success: false });
+
+  useEffect(() => {
+    if (location.hash) navigate(location.pathname, { replace: true });
+  }, [location.hash, location.pathname, navigate]);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (password !== confirmation) {
+      setState({ busy: false, error: 'The passwords do not match.', success: false });
+      return;
+    }
+    setState({ busy: true, error: '', success: false });
+    try {
+      await post('/auth/password-reset/confirm', { token: resetToken, password });
+      setState({ busy: false, error: '', success: true });
+    } catch (err) {
+      setState({ busy: false, error: err.message, success: false });
+    }
+  };
+
+  return (
+    <main className="staff-login">
+      <div className="staff-login__content" style={{ maxWidth: 520, margin: 'auto' }}>
+        <form onSubmit={submit} className="staff-login__card">
+          <div className="staff-login__card-mark" aria-hidden="true">✦</div>
+          <span className="staff-login__card-kicker">ACCOUNT RECOVERY</span>
+          <h2>Set a new administrator password</h2>
+          {state.error && <div className="alert error staff-login__error" role="alert">{state.error}</div>}
+          {state.success ? (
+            <>
+              <div className="alert success" role="status">Your password has been updated. You can now sign in.</div>
+              <button type="button" className="btn btn-primary staff-login__submit"
+                onClick={() => navigate('/staff', { replace: true })}>Return to sign in</button>
+            </>
+          ) : !resetToken ? (
+            <>
+              <div className="alert error" role="alert">This reset link is invalid or expired. Request a new one from the sign-in page.</div>
+              <button type="button" className="btn btn-outline staff-login__submit"
+                onClick={() => navigate('/staff', { replace: true })}>Back to sign in</button>
+            </>
+          ) : (
+            <>
+              <div className="field">
+                <label htmlFor="reset-password">New password</label>
+                <input id="reset-password" required type="password" autoComplete="new-password" minLength={10} maxLength={200}
+                  value={password} onChange={e => setPassword(e.target.value)} />
+              </div>
+              <div className="field">
+                <label htmlFor="reset-password-confirm">Confirm new password</label>
+                <input id="reset-password-confirm" required type="password" autoComplete="new-password" minLength={10} maxLength={200}
+                  value={confirmation} onChange={e => setConfirmation(e.target.value)} />
+              </div>
+              <button className="btn btn-primary staff-login__submit" disabled={state.busy}>
+                {state.busy ? 'Updating…' : 'Update password'}
+              </button>
+            </>
+          )}
+        </form>
+      </div>
     </main>
   );
 }
@@ -1774,6 +1881,9 @@ function SettingsView({ toast }) {
 
 /* -------------------- Shell -------------------- */
 export default function Staff() {
+  const location = useLocation();
+  const isResetPage = location.pathname === '/staff/reset-password';
+  const resetToken = isResetPage ? new URLSearchParams(location.hash.slice(1)).get('token') || '' : '';
   const [ready, setReady] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
   const [view, setView] = useState('dashboard');
@@ -1794,9 +1904,13 @@ export default function Staff() {
 
   useEffect(() => {
     document.title = 'HMS Staff — Adare General Hospital';
+    if (isResetPage) {
+      setReady(true);
+      return;
+    }
     setSignedIn(!!auth.user && auth.user.role !== 'patient');
     setReady(true);
-  }, []);
+  }, [isResetPage]);
 
   const loadNotif = useCallback(() => {
     get('/admin/notifications').then(d => setNotif(n => ({ ...n, list: d.notifications, unread: d.unread_count }))).catch(() => {});
@@ -1821,6 +1935,7 @@ export default function Staff() {
   }, [signedIn, toast]);
 
   if (!ready) return <div style={{ display: 'grid', placeItems: 'center', minHeight: '100vh' }} className="muted">Loading…</div>;
+  if (isResetPage) return <ResetPassword token={resetToken} />;
   if (!signedIn || !auth.user || auth.user.role === 'patient') return <Login onDone={() => setSignedIn(true)} />;
 
   const role = auth.user.role;

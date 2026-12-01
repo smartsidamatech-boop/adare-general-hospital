@@ -73,6 +73,7 @@ accounts are not reset by the seed script.
 | Endpoint | Purpose |
 |---|---|
 | `POST /api/auth/login` · `/register` · `/refresh` · `/logout` | JWT auth, rotating refresh cookie |
+| `POST /api/auth/password-reset/request` · `/confirm` | Rate-limited, one-time administrator reset link by email |
 | `GET /api/services` · `/doctors` · `/departments` · `/leaders` · `/news` · `/health-articles` · `/search` · `/settings` | Public content (database-driven) |
 | `POST /api/appointments` → `AGH-APT-…` | Real booking; `GET /status`, staff `GET`/`PATCH` workflow |
 | `/api/admin/vaccine-stock/*` · `/api/admin/nursing/daily-reports` | Vaccine inventory, transfers, and nursing reports |
@@ -98,6 +99,7 @@ manual finance verification only — nothing is ever fake-confirmed.
 - JWT access (15 min) + rotating refresh tokens (HTTP-only, SameSite, path-scoped cookie)
 - Account lockout: 5 failures → 15 min lock; per-route rate limiting
 - Passport images are encrypted with AES-256-GCM before being stored in PostgreSQL
+- Administrator recovery uses hashed, single-use 15-minute tokens and rate limits
 - RBAC enforced server-side on every protected endpoint (401/403)
 - 100 % parameterized SQL (pg), zod validation on every input
 - HTML sanitizer (allow-list) for CMS bodies — script/iframe/event-handler stripping
@@ -127,10 +129,22 @@ gunzip < backup.sql.gz | docker compose exec -T db psql -U agh adare_platform
 | Integration | Where | Behaviour when unconfigured |
 |---|---|---|
 | SMS provider | `server/src/notify.js` → `sendSms()` | Logged as skipped; nothing marked sent |
-| Email/SMTP | `.env` `SMTP_*` | Disabled until authenticated SMTP is configured |
+| Email/SMTP | `.env` `SMTP_*` | Disabled until authenticated SMTP is configured; admin recovery requires a verified sender |
 | Telebirr gateway | `payments` provider_ref + manual verification | Finance verifies manually |
 | Object storage | `.env` `STORAGE_*` | Local `storage/` directory |
 | Maps API | Contact page uses OpenStreetMap links | Works without key |
+
+### Administrator password recovery
+
+The staff sign-in page's **Forgot password?** flow resets only the active
+`super_admin` account named by `ADMIN_PASSWORD_RESET_USERNAME` (default `Admin`).
+The one-time link expires after 15 minutes and is sent to
+`ADMIN_PASSWORD_RESET_EMAIL` (default `smartsidama.tech@gmail.com`). Configure
+`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, and
+`SMTP_FROM`, and set `PUBLIC_BASE_URL` to the public HTTPS site URL. For Gmail,
+use an App Password and a Gmail sender address (or verified alias); store it
+only in deployment secrets or the local ignored `.env`, never in source control
+or chat.
 
 ## Leadership Heritage Carousel (homepage)
 

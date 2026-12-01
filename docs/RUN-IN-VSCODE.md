@@ -60,6 +60,13 @@ In production, set `PASSPORT_ENCRYPTION_KEY` to a dedicated 64-character
 hexadecimal key in the host's secret settings. Keep it stable and backed up;
 losing it prevents decrypting stored passport images. Do not commit the key.
 
+To enable administrator password recovery, configure authenticated SMTP with
+`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, and
+`SMTP_FROM`. Set `ADMIN_PASSWORD_RESET_EMAIL` to the recovery mailbox and
+`PUBLIC_BASE_URL` to the site's HTTPS URL. For Gmail, use an App Password and
+a verified Gmail sender address; store the password only in `.env` or hosting
+secrets.
+
 ---
 
 ## Step 4 — Install dependencies & seed accounts

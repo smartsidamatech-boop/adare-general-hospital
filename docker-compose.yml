@@ -37,6 +37,9 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-appointments@adaregeneralhospital.com}
       PASSPORT_ENCRYPTION_KEY: ${PASSPORT_ENCRYPTION_KEY:?set PASSPORT_ENCRYPTION_KEY}
+      ADMIN_PASSWORD_RESET_EMAIL: ${ADMIN_PASSWORD_RESET_EMAIL:-smartsidama.tech@gmail.com}
+      ADMIN_PASSWORD_RESET_USERNAME: ${ADMIN_PASSWORD_RESET_USERNAME:-Admin}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://adaregeneralhospital.com}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
     depends_on:
