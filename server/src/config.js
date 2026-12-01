@@ -25,6 +25,7 @@ export const config = {
   refreshTtlDays: Number(process.env.REFRESH_TTL_DAYS || 14),
   uploadDir: process.env.UPLOAD_DIR || path.join(__dirname, '..', 'storage', 'uploads'),
   privateDir: process.env.PRIVATE_DIR || path.join(__dirname, '..', 'storage', 'private'),
+  passportEncryptionKey: process.env.PASSPORT_ENCRYPTION_KEY || '',
   maxUploadBytes: Number(process.env.MAX_UPLOAD_BYTES || 5 * 1024 * 1024),
   loginMaxFails: Number(process.env.LOGIN_MAX_FAILS || 5),
   loginLockMinutes: Number(process.env.LOGIN_LOCK_MINUTES || 15),
@@ -43,13 +44,22 @@ export const config = {
   smtpUser: process.env.SMTP_USER || 'appointments@adaregeneralhospital.com',
   smtpPassword: process.env.SMTP_PASSWORD || '',
   smtpFrom: process.env.SMTP_FROM || 'appointments@adaregeneralhospital.com',
-  adminPasswordResetEmail: process.env.ADMIN_PASSWORD_RESET_EMAIL || 'smartsidama.tech@gmail.com',
-  adminPasswordResetUsername: process.env.ADMIN_PASSWORD_RESET_USERNAME || 'Admin',
-  publicBaseUrl: process.env.PUBLIC_BASE_URL || 'https://adaregeneralhospital.com',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
   paymentProvider: process.env.PAYMENT_PROVIDER || '',
   paymentApiKey: process.env.PAYMENT_API_KEY || '',
+  dhis2BaseUrl: process.env.DHIS2_BASE_URL || 'https://tbh.ephi.gov.et/api',
+  dhis2DataSetUid: process.env.DHIS2_DATASET_UID || '',
+  dhis2OrgUnitUid: process.env.DHIS2_ORG_UNIT_UID || '',
+  dhis2DataElements: {
+    vaccinationActivity: process.env.DHIS2_DE_VACCINATION_ACTIVITY || '',
+    dosesAdministered: process.env.DHIS2_DE_DOSES_ADMINISTERED || '',
+    dosesWasted: process.env.DHIS2_DE_DOSES_WASTED || '',
+    adverseEvents: process.env.DHIS2_DE_ADVERSE_EVENTS || '',
+  },
+  dhis2Username: process.env.DHIS2_USERNAME || '',
+  dhis2Password: process.env.DHIS2_PASSWORD || '',
+  dhis2AccessToken: process.env.DHIS2_ACCESS_TOKEN || '',
 };
 
 export function validateConfig() {

@@ -3,6 +3,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import rateLimit from 'express-rate-limit';
+import fs from 'node:fs';
+import path from 'node:path';
 import { q, one, tx, nextReference } from '../db.js';
 import { ok, fail, wrap, validate } from '../http.js';
 import { requireAuth, requireRole, audit } from '../auth.js';
@@ -65,10 +67,11 @@ paymentsRouter.get('/status', wrap(async (req, res) => {
   const phone = String(req.query.phone || '').replace(/[\s-]/g, '');
   if (!reference || !phone) throw fail(422, 'VALIDATION', 'Provide both the payment reference and phone number.');
   const row = await one(
-    `SELECT reference, payer_name, amount, currency, method, status, status_note, created_at
+    `SELECT reference, payer_name, amount, currency, method, status, status_note, created_at, procurement_id, receipt_path
      FROM payments WHERE reference=$1 AND phone=$2`, [reference, phone]);
   if (!row) throw fail(404, 'NOT_FOUND', 'No payment found for that reference and phone.');
-  ok(res, { payment: row }, 'Found');
+  const { receipt_path: receiptPath, ...payment } = row;
+  ok(res, { payment: { ...payment, has_receipt: Boolean(receiptPath) } }, 'Found');
 }));
 
 // Staff list + summary
@@ -76,10 +79,18 @@ paymentsRouter.get('/', requireAuth, requireRole('finance', 'receptionist'), wra
   const params = []; const where = ['1=1'];
   if (req.query.status) { params.push(req.query.status); where.push(`p.status = $${params.length}`); }
   if (req.query.method) { params.push(req.query.method); where.push(`p.method = $${params.length}`); }
-  if (req.query.date) { params.push(req.query.date); where.push(`p.created_at::date = $${params.length}`); }
-  if (req.query.q) { params.push(`%${req.query.q}%`); where.push(`(p.payer_name ILIKE $${params.length} OR p.reference ILIKE $${params.length} OR p.provider_ref ILIKE $${params.length})`); }
+  if (req.query.date) { params.push(req.query.date); where.push(`p.created_at::date = $${params.length}::date`); }
+  if (req.query.q) { params.push(`%${req.query.q}%`); where.push(`(p.payer_name LIKE $${params.length} OR p.reference LIKE $${params.length} OR p.provider_ref LIKE $${params.length})`); }
   const rows = (await q(
-    `SELECT p.*, u.full_name AS verified_by_name FROM payments p LEFT JOIN users u ON u.id=p.verified_by
+    `SELECT p.id, p.reference, p.patient_id, p.appointment_ref, p.payer_name, p.phone,
+            p.amount, p.currency, p.method, p.provider_ref, p.status, p.status_note,
+            p.verified_by, p.verified_at, p.created_at, p.updated_at, p.procurement_id,
+            (p.receipt_path IS NOT NULL) AS has_receipt,
+            t.reference AS procurement_reference, t.title AS procurement_title,
+            u.full_name AS verified_by_name
+     FROM payments p
+     LEFT JOIN users u ON u.id=p.verified_by
+     LEFT JOIN procurement_tenders t ON t.id=p.procurement_id
      WHERE ${where.join(' AND ')} ORDER BY p.created_at DESC LIMIT 300`, params)).rows;
   ok(res, { payments: rows }, 'Payments');
 }));
@@ -87,17 +98,32 @@ paymentsRouter.get('/', requireAuth, requireRole('finance', 'receptionist'), wra
 paymentsRouter.get('/summary', requireAuth, requireRole('finance', 'receptionist'), wrap(async (_req, res) => {
   const [today, month, counts, byMethod, daily] = await Promise.all([
     one(`SELECT coalesce(sum(amount),0) v FROM payments WHERE status='SUCCESSFUL' AND created_at::date = CURRENT_DATE`),
-    one(`SELECT coalesce(sum(amount),0) v FROM payments WHERE status='SUCCESSFUL' AND date_trunc('month', created_at) = date_trunc('month', now())`),
+    one(`SELECT coalesce(sum(amount),0) v FROM payments
+         WHERE status='SUCCESSFUL'
+           AND created_at >= date_trunc('month', CURRENT_TIMESTAMP)
+           AND created_at < date_trunc('month', CURRENT_TIMESTAMP) + INTERVAL '1 month'`),
     q(`SELECT status, count(*) c FROM payments GROUP BY status`),
     q(`SELECT method, count(*) c, coalesce(sum(amount),0) total FROM payments WHERE status='SUCCESSFUL' GROUP BY method ORDER BY total DESC`),
     q(`SELECT created_at::date AS day, coalesce(sum(amount) FILTER (WHERE status='SUCCESSFUL'),0) AS verified, count(*) AS submissions
-       FROM payments WHERE created_at > now() - interval '14 days' GROUP BY 1 ORDER BY 1`),
+       FROM payments WHERE created_at > CURRENT_TIMESTAMP - INTERVAL '14 days' GROUP BY 1 ORDER BY 1`),
   ]);
   ok(res, {
     today_revenue: Number(today.v), month_revenue: Number(month.v),
     counts: Object.fromEntries(counts.rows.map(r => [r.status, Number(r.c)])),
     by_method: byMethod.rows, daily: daily.rows,
   }, 'Summary');
+}));
+
+paymentsRouter.get('/:reference/receipt', requireAuth, requireRole('finance'), wrap(async (req, res) => {
+  const reference = req.params.reference.toUpperCase();
+  const row = await one(
+    `SELECT receipt_path FROM payments WHERE reference=$1 AND procurement_id IS NOT NULL`,
+    [reference]
+  );
+  if (!row?.receipt_path) throw fail(404, 'NOT_FOUND', 'No deposit slip is available for this payment.');
+  if (!fs.existsSync(row.receipt_path)) throw fail(404, 'FILE_NOT_FOUND', 'The deposit slip file is unavailable.');
+  await audit(req, 'PROCUREMENT_DEPOSIT_SLIP_VIEWED', 'payments', reference);
+  res.download(row.receipt_path, `deposit-slip-${reference}${path.extname(row.receipt_path)}`);
 }));
 
 // Verify / reject / refund
@@ -113,8 +139,11 @@ paymentsRouter.patch('/:reference', requireAuth, requireRole('finance'), validat
       throw fail(422, 'VALIDATION', 'A note is required when failing or cancelling a payment.');
     }
     const payment = await tx(async (client) => {
-      const row = (await client.query('SELECT * FROM payments WHERE reference=$1 FOR UPDATE', [reference])).rows[0];
+      const row = (await client.query('SELECT * FROM payments WHERE reference=$1', [reference])).rows[0];
       if (!row) throw fail(404, 'NOT_FOUND', 'Payment not found.');
+      if (row.procurement_id && row.method === 'bank_transfer' && status === 'SUCCESSFUL' && !row.receipt_path) {
+        throw fail(409, 'DEPOSIT_SLIP_REQUIRED', 'A bank deposit slip must be uploaded before verifying this tender payment.');
+      }
       const allowed = { PENDING: ['SUCCESSFUL', 'FAILED', 'CANCELLED'], PROCESSING: ['SUCCESSFUL', 'FAILED'], SUCCESSFUL: ['REFUNDED'] };
       if (!(allowed[row.status] || []).includes(status)) {
         throw fail(409, 'INVALID_TRANSITION', `Cannot move a ${row.status} payment to ${status}.`);
@@ -125,9 +154,22 @@ paymentsRouter.patch('/:reference', requireAuth, requireRole('finance'), validat
       await client.query(
         `INSERT INTO payment_transactions (payment_id, event, detail, actor) VALUES ($1,$2,$3,$4)`,
         [row.id, status.toLowerCase(), note || null, req.user.name]);
-      return row;
+      let tenderReleased = false;
+      if (status === 'SUCCESSFUL' && row.procurement_id) {
+        const release = await client.query(
+          `UPDATE procurement_tenders
+           SET released_at=now(), released_by=$1, updated_at=now()
+           WHERE id=$2 AND released_at IS NULL`,
+          [req.user.id, row.procurement_id]
+        );
+        tenderReleased = release.rowCount > 0;
+      }
+      return { ...row, tender_released: tenderReleased };
     });
     await audit(req, `PAYMENT_${status}`, 'payments', reference, note || null);
+    if (payment.tender_released) {
+      await audit(req, 'PROCUREMENT_RELEASED', 'procurement_tenders', payment.procurement_id, reference);
+    }
     if (payment.patient_id) {
       await notifyPatient(payment.patient_id, `payment_${status.toLowerCase()}`, 'Payment update',
         `Your payment ${reference} is now ${status}.${note ? ' Note: ' + note : ''}`, reference);
@@ -150,7 +192,7 @@ paymentsRouter.get('/export/csv', requireAuth, requireRole('finance'), wrap(asyn
   const esc = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
   res.write('\uFEFFReference,Payer,Phone,Amount,Currency,Method,Provider Ref,Status,Created\n');
   for (const r of rows) {
-    res.write([r.reference, r.payer_name, r.phone, r.amount, r.currency, r.method, r.provider_ref, r.status, r.created_at.toISOString()].map(esc).join(',') + '\n');
+    res.write([r.reference, r.payer_name, r.phone, r.amount, r.currency, r.method, r.provider_ref, r.status, new Date(r.created_at).toISOString()].map(esc).join(',') + '\n');
   }
   res.end();
 }));

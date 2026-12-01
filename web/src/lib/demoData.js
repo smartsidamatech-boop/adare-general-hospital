@@ -6,45 +6,46 @@ const departments = [
 ];
 
 const services = [
-  { id: 1, slug: 'general-surgery', name: 'General surgery', name_am: 'አጠቃላይ ቀዶ ህክምና', description: 'Comprehensive general surgical care for a broad range of procedures and patient needs.', available_days: 'Mon–Sat', working_hours: '8:00–17:00', location: 'Surgical wing', bookable: false, emergency: false, department: 'Surgery', department_slug: 'surgery' },
-  { id: 2, slug: 'pediatric-surgery', name: 'Pediatric surgery', name_am: 'ሕፃናት ቀዶ ህክምና', description: 'Specialized surgical treatment for infants, children and adolescents.', available_days: 'Mon–Sat', working_hours: '8:00–17:00', location: 'Pediatric surgical unit', bookable: false, emergency: false, department: 'Surgery', department_slug: 'surgery' },
-  { id: 3, slug: 'orthopedic-surgery', name: 'Orthopedics surgery', name_am: 'አካል ተንቀሳቃሽ እንቅስቃሴ ቀዶ ህክምና', description: 'Diagnosis and surgical management of bone, joint and musculoskeletal conditions.', available_days: 'Mon–Sat', working_hours: '8:00–17:00', location: 'Orthopedic clinic', bookable: false, emergency: false, department: 'Surgery', department_slug: 'surgery' },
-  { id: 4, slug: 'obstetrics-gynaecology', name: 'Obstetrics and gynecology surgery', name_am: 'እናቶች እና ሴቶች ሕክምና ቀዶ ህክምና', description: 'Women’s health and surgical care covering obstetrics and gynecological procedures.', available_days: 'Mon–Sat', working_hours: '8:00–17:00', location: 'Women’s health unit', bookable: false, emergency: false, department: 'Women’s Health', department_slug: 'women-health' },
-  { id: 5, slug: 'ophthalmologic-surgery', name: 'Ophthalmologic surgery', name_am: 'የአይን ቀዶ ህክምና', description: 'Eye surgery and specialist treatment for vision and ocular conditions.', available_days: 'Mon–Sat', working_hours: '8:00–17:00', location: 'Eye care centre', bookable: false, emergency: false, department: 'Eye Care', department_slug: 'eye-care' },
-  { id: 6, slug: 'ent-surgery', name: 'ENT surgery', name_am: 'ENT ቀዶ ህክምና', description: 'Surgical services for ear, nose and throat conditions.', available_days: 'Mon–Sat', working_hours: '8:00–17:00', location: 'ENT clinic', bookable: false, emergency: false, department: 'ENT', department_slug: 'ent' },
-  { id: 7, slug: 'urology-surgery', name: 'Urology surgery', name_am: 'የሽንት ቀዶ ህክምና', description: 'Specialist treatment for urinary tract and genitourinary surgery.', available_days: 'Mon–Sat', working_hours: '8:00–17:00', location: 'Urology unit', bookable: false, emergency: false, department: 'Urology', department_slug: 'urology' },
-  { id: 8, slug: 'oral-maxillofacial-surgery', name: 'Oral & Maxillofacial surgery', name_am: 'የአፍ እና የግንባታ ቀዶ ህክምና', description: 'Advanced surgical care for oral, facial and maxillofacial conditions.', available_days: 'Mon–Sat', working_hours: '8:00–17:00', location: 'Oral health wing', bookable: false, emergency: false, department: 'Dental Surgery', department_slug: 'dental-surgery' },
-  { id: 9, slug: 'breast-endocrine-surgery', name: 'Breast & Endocrine surgery', name_am: 'የጡንቻ እና የኢንዶክሪን ቀዶ ህክምና', description: 'Surgical care for breast conditions and endocrine disorders.', available_days: 'Mon–Sat', working_hours: '8:00–17:00', location: 'Specialized surgical clinic', bookable: false, emergency: false, department: 'Specialized Surgery', department_slug: 'specialized-surgery' },
+  { id: 1, slug: 'general-consultation', name: 'General Consultation (Demo)', description: 'Sample service information. This preview does not accept appointment requests.', available_days: 'Mon–Fri', working_hours: '8:00–17:00', location: 'Outpatient Department', bookable: true, emergency: false, department: 'Outpatient Department', department_slug: 'outpatient' },
+  { id: 2, slug: 'maternal-health', name: 'Maternal Health (Demo)', description: 'Sample service information. This preview does not accept appointment requests.', available_days: 'Mon–Fri', working_hours: '8:00–17:00', location: 'MCH wing', bookable: true, emergency: false, department: 'Maternal & Child Health', department_slug: 'maternal-child' },
+  { id: 3, slug: 'laboratory', name: 'Laboratory Services (Demo)', description: 'Illustrative diagnostic service information for this preview.', available_days: 'Every day', working_hours: '8:00–17:00', location: 'Diagnostics wing', bookable: false, emergency: false, department: 'Laboratory & Diagnostics', department_slug: 'laboratory' },
+  { id: 4, slug: 'emergency-care', name: 'Emergency & Trauma Care', description: 'Emergency information only. In an emergency, contact local emergency services or visit the hospital.', available_days: 'Every day', working_hours: '24 hours', location: 'Main building, ground floor', bookable: false, emergency: true, department: 'Emergency & Trauma Unit', department_slug: 'emergency' },
 ];
 
-const doctors = [];
+const doctors = [
+  { id: 1, slug: 'sample-clinician-one', full_name: 'Dr. Sample Clinician One', title: 'Demo clinician', specialty: 'General care', department: 'Outpatient Department', department_slug: 'outpatient', qualifications: 'Illustrative profile', languages: 'Amharic, English', working_days: 'Mon–Fri', working_hours: '8:00–17:00', accepts_appointments: false, biography: 'Fictional profile shown for demonstration only.' },
+  { id: 2, slug: 'sample-clinician-two', full_name: 'Dr. Sample Clinician Two', title: 'Demo clinician', specialty: 'Maternal & child health', department: 'Maternal & Child Health', department_slug: 'maternal-child', qualifications: 'Illustrative profile', languages: 'Amharic, English', working_days: 'Mon–Fri', working_hours: '8:00–17:00', accepts_appointments: false, biography: 'Fictional profile shown for demonstration only.' },
+];
 
-const news = [];
+const news = [
+  {
+    id: 1,
+    slug: 'digital-services-preview',
+    title: 'Digital Services Preview',
+    excerpt: 'An illustrative announcement for this non-production website preview.',
+    body_html: '<p>This sample announcement is fictional and appears only to demonstrate the website layout.</p>',
+    category: 'Demo announcement',
+    is_featured: true,
+    publish_at: '2026-01-01T00:00:00.000Z',
+    created_at: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 2,
+    slug: 'website-preview-information',
+    title: 'About this website preview',
+    excerpt: 'This preview uses fictional directory records and does not accept submissions.',
+    body_html: '<p>All directory records in this preview are fictional. Forms, sign-in, payments and appointment requests are disabled.</p>',
+    category: 'Demo information',
+    is_featured: false,
+    publish_at: '2026-01-02T00:00:00.000Z',
+    created_at: '2026-01-02T00:00:00.000Z',
+  },
+];
 
 const healthArticles = [
   { id: 1, slug: 'preview-health-information', title: 'Health information preview', category: 'preventive', body_html: '<p>This sample card demonstrates the health education layout. It is not medical advice.</p>' },
   { id: 2, slug: 'preview-wellbeing-information', title: 'Wellbeing information preview', category: 'mental', body_html: '<p>This fictional sample demonstrates the article layout. For personal medical concerns, contact a qualified health professional.</p>' },
 ];
-
-const leaders = [
-  ['Fikru Tesfaye', '1st', 'fikru-tesfaye'],
-  ['Muntash Birhanu', '2nd', 'muntash-birhanu'],
-  ['Firew Hanke', '3rd', 'firew-hanke'],
-  ['Maradona Zeleke', '4th', 'maradona-zeleke'],
-  ['Zenebe Turiche', '5th', 'zenebe-turiche'],
-  ['Yirdachew Anato', '6th', 'yirdachew-anato'],
-].map(([full_name, order_label, image]) => ({
-  id: `preview-${order_label}`,
-  full_name,
-  order_label,
-  manager_number: order_label,
-  position: 'Hospital Manager',
-  period: 'Adare General Hospital',
-  active: true,
-  is_current: order_label === '6th',
-  photo_url: `/uploads/leaders/${image}.jpg`,
-  photo_path: `/uploads/leaders/${image}.jpg`,
-}));
 
 const settings = {
   hospital_name: 'Adare General Hospital',
@@ -53,14 +54,14 @@ const settings = {
   phone_main: '',
   phone_emergency: '',
   email_public: '',
-  working_hours: '',
+  working_hours: 'Demo preview — no services are being booked',
   stat_years_of_service: '0',
   stat_departments: String(departments.length),
-  stat_health_professionals: '461',
+  stat_health_professionals: String(doctors.length),
   stat_opd_attendances: '0',
   stat_emergency_visits: '0',
   stat_ipd_admissions: '0',
-  stat_total_staff: '712',
+  stat_total_staff: '0',
   site_heartbeat: 'false',
 };
 
@@ -87,8 +88,7 @@ export function getDemoResponse(path) {
     if (query.has('department')) rows = rows.filter(row => row.department_slug === query.get('department'));
     return { doctors: rows };
   }
-  if (url.pathname === '/leaders') return { leaders };
-  if (url.pathname === '/leadership') return { leadership: leaders };
+  if (url.pathname === '/leaders' || url.pathname === '/leadership') return { leaders: [], leadership: [] };
   if (url.pathname === '/news') {
     const rows = filtered(news, query.get('q'), ['title', 'excerpt']);
     const page = Math.max(1, Number(query.get('page') || 1));

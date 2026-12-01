@@ -45,26 +45,18 @@ export default function About() {
         <h2>Leadership through the years</h2>
         <p>From Adare Primary Hospital to today's Adare General Hospital, the institution has been guided by successive
           managers, each building on the work of those before them.</p>
+        <p className="muted" style={{ fontSize: 14, marginTop: 28, paddingTop: 16, borderTop: '1px solid var(--line)' }}>
+          This website was designed and developed by <strong>Dr. Daniel Mengistu, PhD</strong>.
+        </p>
       </div>
-      <div className="about-leaders-heading">
-        <span className="label">Hospital leadership</span>
-        <h2>Leaders through the years</h2>
-        <p className="muted">Recognizing the leaders who have helped guide Adare General Hospital’s growth.</p>
-      </div>
-      <div className="card-grid about-leaders-grid">
+      <div className="card-grid" style={{ marginTop: 22 }}>
         {leaders.map(l => (
-          <article className={`card about-leader-card${l.is_current ? ' is-current' : ''}`} key={l.id}>
-            {(l.photo_path || l.photo_url) && (
-              <img src={l.photo_path || l.photo_url} alt={`Portrait of ${l.full_name}, ${l.position || 'hospital leader'}`}
-                loading="lazy" decoding="async" />
-            )}
-            <div className="about-leader-copy">
-              <span className={`tag ${l.is_current ? 'red' : 'ochre'}`}>{l.order_label || l.manager_number}{l.is_current ? ' · Current' : ''}</span>
-              <h3>{l.full_name}</h3>
-              <p className="muted">{l.position}</p>
-              {l.period && <p className="meta">{l.period}</p>}
-            </div>
-          </article>
+          <div className="card" key={l.id} style={{ borderTop: `4px solid ${l.is_current ? 'var(--red)' : 'var(--ochre)'}` }}>
+            <span className={`tag ${l.is_current ? 'red' : 'ochre'}`}>{l.order_label}{l.is_current ? ' · Current' : ''}</span>
+            <h3 style={{ marginTop: 10 }}>{l.full_name}</h3>
+            <p className="muted" style={{ fontSize: 13.5 }}>{l.position}</p>
+            {l.period && <p className="meta" style={{ marginTop: 6 }}>{l.period}</p>}
+          </div>
         ))}
       </div>
     </div>

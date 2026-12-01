@@ -3,7 +3,7 @@ import multer from 'multer';
 import { z } from 'zod';
 import { requireAuth, requireRole, audit } from '../auth.js';
 import { fail, ok, wrap } from '../http.js';
-import { q } from '../db.js';
+import { q, tx } from '../db.js';
 
 export const hrRouter = Router();
 
@@ -106,7 +106,7 @@ hrRouter.get('/credentials', requireAuth, requireRole('hr_admin', 'hospital_admi
   res.set('Cache-Control', 'no-store');
   const result = await q('SELECT record_json FROM hr_credential_records ORDER BY id');
   await audit(req, 'HR_CREDENTIALS_VIEWED', 'hr_credentials', null, `${result.rowCount} credential records`);
-  ok(res, { credentials: result.rows.map(row => row.record_json), record_count: result.rowCount }, 'Staff educational credentials');
+  ok(res, { credentials: result.rows.map(row => JSON.parse(row.record_json)), record_count: result.rowCount }, 'Staff educational credentials');
 }));
 
 hrRouter.post(
@@ -132,19 +132,21 @@ hrRouter.post(
       throw fail(422, 'INVALID_CREDENTIALS', `Credential data is invalid at ${issue.path.join('.') || 'input'}: ${issue.message}`);
     }
 
-    const result = await q(
-      `INSERT INTO hr_credential_records (id, record_json)
-       SELECT (item->>'id')::bigint, item
-       FROM jsonb_array_elements($1::jsonb) AS entries(item)
-       ON CONFLICT (id) DO UPDATE
-       SET record_json=EXCLUDED.record_json, updated_at=now()
-       RETURNING id`,
-      [JSON.stringify(parsed.data)]
-    );
-    const total = await q('SELECT count(*)::int AS count FROM hr_credential_records');
-    await audit(req, 'HR_CREDENTIALS_IMPORTED', 'hr_credentials', null, `${result.rowCount} records upserted`);
+    await tx(async (client) => {
+      for (const item of parsed.data) {
+        await client.query(
+          `INSERT INTO hr_credential_records (id, record_json)
+           VALUES ($1, $2)
+           ON CONFLICT (id) DO UPDATE
+           SET record_json=EXCLUDED.record_json, updated_at=now()`,
+          [item.id, JSON.stringify(item)]
+        );
+      }
+    });
+    const total = await q('SELECT count(*) AS count FROM hr_credential_records');
+    await audit(req, 'HR_CREDENTIALS_IMPORTED', 'hr_credentials', null, `${parsed.data.length} records upserted`);
     ok(res, {
-      imported_count: result.rowCount,
+      imported_count: parsed.data.length,
       total_count: total.rows[0].count,
       omitted_records_preserved: true,
     }, 'Credential records imported');

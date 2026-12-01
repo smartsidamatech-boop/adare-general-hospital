@@ -1,5 +1,6 @@
 // One-click demo role logins (testing suite).
-// Disabled unless DEMO_MODE=1 is set explicitly. Every demo login is audited and uses the
+// Enabled only when config.demoMode is true (never in production unless
+// DEMO_MODE=1 is set explicitly). Every demo login is audited and uses the
 // SAME session/RBAC machinery as a normal login — no special powers.
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';

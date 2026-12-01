@@ -96,7 +96,7 @@ patientsRouter.get('/', requireAuth, requireRole('receptionist', 'nurse', 'docto
     `SELECT DISTINCT p.id, p.patient_number, p.full_name, p.phone, p.email, p.gender, p.date_of_birth, p.insurance_type, p.created_at
      FROM patients p LEFT JOIN appointments a ON a.patient_id = p.id
      WHERE p.deleted_at IS NULL AND
-       (p.full_name ILIKE $1 OR p.patient_number ILIKE $1 OR p.phone ILIKE $1 OR a.reference ILIKE $1)
+       (p.full_name LIKE $1 OR p.patient_number LIKE $1 OR p.phone LIKE $1 OR a.reference LIKE $1)
      ORDER BY p.full_name LIMIT 50`, [like])).rows;
   ok(res, { patients: rows }, 'Search');
 }));

@@ -1,35 +1,9 @@
-import { getDemoResponse } from './demoData.js';
-
 // Typed-style API client: envelope handling, auto token refresh, SSE.
 const API = '/api';
 let accessToken = null;
 let currentUser = null;
 let currentPatient = null;
-
-function supportsDemoFallback(path) {
-  const pathname = new URL(path, 'http://localhost').pathname;
-  return [
-    '/settings',
-    '/translations',
-    '/departments',
-    '/services',
-    '/doctors',
-    '/leaders',
-    '/leadership',
-    '/news',
-    '/health-articles',
-    '/search',
-    '/procurement',
-  ].includes(pathname) || pathname.startsWith('/news/');
-}
-
-function getFallbackResponse(path) {
-  try {
-    return getDemoResponse(path);
-  } catch {
-    return null;
-  }
-}
+let refreshPromise = null;
 
 function repairLegacyText(value) {
   if (typeof value === 'string') {
@@ -50,7 +24,9 @@ export const auth = {
   get token() { return accessToken; },
   set({ access_token, user, patient }) {
     accessToken = access_token ?? accessToken;
-    currentUser = user ?? currentUser;
+    currentUser = user
+      ? { ...user, name: user.name ?? user.full_name ?? user.username }
+      : currentUser;
     currentPatient = patient !== undefined ? patient : currentPatient;
   },
   clear() { accessToken = null; currentUser = null; currentPatient = null; },
@@ -68,44 +44,38 @@ async function raw(path, options = {}) {
 }
 
 export async function api(path, options = {}) {
-  const isReadOnlyRequest = !options.method || options.method === 'GET';
-
-  try {
-    let { res, payload } = await raw(path, options);
-    if (res.status === 401 && payload.code === 'TOKEN_EXPIRED') {
-      const refreshed = await tryRefresh();
-      if (refreshed) ({ res, payload } = await raw(path, options));
-    }
-    if (!res.ok && isReadOnlyRequest && supportsDemoFallback(path)) {
-      const demoResponse = getFallbackResponse(path);
-      if (demoResponse) return repairLegacyText(demoResponse);
-    }
-    if (!res.ok) {
-      const err = new Error(payload.error || payload.message || `HTTP ${res.status}`);
-      err.status = res.status; err.code = payload.code;
-      throw err;
-    }
-    return repairLegacyText(payload.data ?? payload);
-  } catch (error) {
-    if (isReadOnlyRequest && supportsDemoFallback(path)) {
-      const demoResponse = getFallbackResponse(path);
-      if (demoResponse) return repairLegacyText(demoResponse);
-    }
-    throw error;
+  let { res, payload } = await raw(path, options);
+  if (res.status === 401 && payload.code === 'TOKEN_EXPIRED') {
+    const refreshed = await tryRefresh();
+    if (refreshed) ({ res, payload } = await raw(path, options));
   }
+  if (!res.ok) {
+    const err = new Error(payload.error || payload.message || `HTTP ${res.status}`);
+    err.status = res.status; err.code = payload.code;
+    throw err;
+  }
+  return repairLegacyText(payload.data ?? payload);
 }
 
-export async function tryRefresh() {
-  try {
-    const { res, payload } = await raw('/auth/refresh', { method: 'POST' });
-    if (!res.ok) return false;
-    auth.set(payload.data);
-    return true;
-  } catch { return false; }
+export function tryRefresh() {
+  if (refreshPromise) return refreshPromise;
+  refreshPromise = (async () => {
+    try {
+      const { res, payload } = await raw('/auth/refresh', { method: 'POST' });
+      if (!res.ok) return false;
+      auth.set(payload.data);
+      return true;
+    } catch { return false; }
+    finally { refreshPromise = null; }
+  })();
+  return refreshPromise;
 }
 
 export const get = (p) => api(p);
-export const post = (p, body) => api(p, { method: 'POST', body: JSON.stringify(body) });
+export const post = (p, body) => api(p, {
+  method: 'POST',
+  body: body instanceof FormData ? body : JSON.stringify(body),
+});
 export const patch = (p, body) => api(p, { method: 'PATCH', body: JSON.stringify(body) });
 
 // ---- SSE realtime (staff dashboards) ----

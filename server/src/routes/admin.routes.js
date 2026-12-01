@@ -2,9 +2,10 @@
 // contact inbox, notifications, audit log, reports.
 import { Router } from 'express';
 import { z } from 'zod';
-import { q, one } from '../db.js';
+import { q, one, tx } from '../db.js';
 import { ok, fail, wrap, validate } from '../http.js';
-import { requireAuth, requireRole, hashPassword, audit } from '../auth.js';
+import { requireAuth, requireRole, hashPassword, audit, hasStaffPermission } from '../auth.js';
+import { config } from '../config.js';
 
 export const adminRouter = Router();
 adminRouter.use(requireAuth);
@@ -22,10 +23,10 @@ adminRouter.get('/dashboard', requireRole('receptionist', 'doctor', 'nurse', 'fi
         (SELECT coalesce(sum(amount),0) FROM payments WHERE status='SUCCESSFUL' AND created_at::date = CURRENT_DATE) AS today_revenue,
         (SELECT count(*) FROM payments WHERE status='PENDING') AS pending_payments,
         (SELECT count(*) FROM contact_messages WHERE NOT is_read) AS unread_messages`),
-      q(`SELECT created_at::date AS day, count(*) c FROM appointments WHERE created_at > now() - interval '14 days' GROUP BY 1 ORDER BY 1`),
+      q(`SELECT created_at::date AS day, count(*) c FROM appointments WHERE created_at > CURRENT_TIMESTAMP - INTERVAL '14 days' GROUP BY 1 ORDER BY 1`),
       q(`SELECT status, count(*) c FROM appointments GROUP BY status`),
-      q(`SELECT created_at::date AS day, count(*) c FROM patients WHERE created_at > now() - interval '14 days' GROUP BY 1 ORDER BY 1`),
-      q(`SELECT created_at::date AS day, coalesce(sum(amount) FILTER (WHERE status='SUCCESSFUL'),0) v FROM payments WHERE created_at > now() - interval '14 days' GROUP BY 1 ORDER BY 1`),
+      q(`SELECT created_at::date AS day, count(*) c FROM patients WHERE created_at > CURRENT_TIMESTAMP - INTERVAL '14 days' GROUP BY 1 ORDER BY 1`),
+      q(`SELECT created_at::date AS day, coalesce(sum(amount) FILTER (WHERE status='SUCCESSFUL'),0) v FROM payments WHERE created_at > CURRENT_TIMESTAMP - INTERVAL '14 days' GROUP BY 1 ORDER BY 1`),
       q(`SELECT a.reference, a.patient_name, d.name AS department, a.preferred_date, a.status, a.created_at
          FROM appointments a LEFT JOIN departments d ON d.id=a.department_id ORDER BY a.created_at DESC LIMIT 10`),
     ]);
@@ -37,7 +38,7 @@ adminRouter.get('/dashboard', requireRole('receptionist', 'doctor', 'nurse', 'fi
 
 // ---------- internal systems (staff-only LAN links) ----------
 adminRouter.get('/internal-systems', wrap(async (_req, res) => {
-  const rows = (await q(`SELECT key, value FROM hospital_settings WHERE key LIKE 'internal\\_%'`)).rows;
+  const rows = (await q(`SELECT key, value FROM hospital_settings WHERE key LIKE 'internal\\_%' ESCAPE '\\'`)).rows;
   const map = Object.fromEntries(rows.map(r => [r.key, r.value]));
   const systems = [
     { name: 'Dagu 2.0', url: map.internal_dagu_url, note: 'Supply chain / logistics' },
@@ -71,13 +72,379 @@ adminRouter.post('/notifications/read', wrap(async (req, res) => {
   ok(res, {}, 'Updated');
 }));
 
+adminRouter.get('/my-permissions', wrap(async (req, res) => {
+  const rows = (await q('SELECT permission_code FROM staff_permissions WHERE user_id=$1', [req.user.id])).rows;
+  const permissions = new Set(rows.map(row => row.permission_code));
+  const isAdmin = ['super_admin', 'hospital_admin'].includes(req.user.role);
+  ok(res, {
+    can_manage_yellow_fever: isAdmin || permissions.has('yellow_fever_manager'),
+    can_submit_nursing_daily_report: isAdmin || permissions.has('nursing_daily_report'),
+  }, 'Staff permissions');
+}));
+
+// ---------- vaccine stock ----------
+const vaccineStockSchema = z.object({
+  vaccine_name: z.string().trim().min(2).max(150),
+  batch_number: z.string().trim().min(2).max(80),
+  manufacturer: z.string().trim().max(150).optional().or(z.literal('')),
+  quantity: z.number().int().positive().max(1000000),
+  expiry_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  received_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  notes: z.string().trim().max(500).optional().or(z.literal('')),
+});
+const vaccineTransferSchema = z.object({
+  stock_receipt_id: z.number().int().positive(),
+  unit_name: z.string().trim().min(2).max(150),
+  quantity: z.number().int().positive().max(1000000),
+  notes: z.string().trim().max(500).optional().or(z.literal('')),
+});
+const nursingReportSchema = z.object({
+  report_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  unit_name: z.string().trim().min(2).max(150),
+  vaccination_activity: z.boolean(),
+  adverse_events: z.boolean(),
+  doses_wasted: z.number().int().min(0).max(10000).default(0),
+  waste_stock_receipt_id: z.number().int().positive().optional().nullable(),
+  notes: z.string().trim().max(1000).optional().or(z.literal('')),
+});
+const isValidDate = (value) => {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+};
+
+adminRouter.get('/vaccine-stock', requireRole('pharmacy', 'finance'), wrap(async (_req, res) => {
+  const rows = (await q(
+    `SELECT r.id, r.vaccine_name, r.batch_number, r.manufacturer, r.quantity, r.expiry_date,
+            r.received_on, r.notes, r.created_at,
+            r.quantity - coalesce((SELECT sum(t.quantity) FROM vaccine_stock_transfers t
+                                  WHERE t.stock_receipt_id=r.id),0) AS central_on_hand
+     FROM vaccine_stock_receipts r ORDER BY r.expiry_date, r.vaccine_name, r.id DESC`)).rows;
+  ok(res, { stock: rows }, 'Vaccine stock');
+}));
+
+adminRouter.get('/vaccine-stock/transfers', requireRole('pharmacy', 'finance'), wrap(async (_req, res) => {
+  const rows = (await q(
+    `SELECT t.id, r.vaccine_name, r.batch_number, t.unit_name, t.quantity, t.notes, t.created_at,
+            u.full_name AS issued_by_name
+     FROM vaccine_stock_transfers t
+     JOIN vaccine_stock_receipts r ON r.id=t.stock_receipt_id
+     LEFT JOIN users u ON u.id=t.issued_by
+     ORDER BY t.created_at DESC, t.id DESC LIMIT 500`)).rows;
+  ok(res, { transfers: rows }, 'Vaccine stock transfers');
+}));
+
+adminRouter.post('/vaccine-stock', requireRole('pharmacy'), validate(vaccineStockSchema), wrap(async (req, res) => {
+  const b = req.body;
+  const receivedOn = b.received_on || new Date().toISOString().slice(0, 10);
+  const today = new Date().toISOString().slice(0, 10);
+  if (!isValidDate(receivedOn) || !isValidDate(b.expiry_date)) {
+    throw fail(422, 'VALIDATION', 'Enter valid vaccine received and expiry dates.');
+  }
+  if (receivedOn > today) throw fail(422, 'VALIDATION', 'Vaccine received date cannot be in the future.');
+  if (b.expiry_date < receivedOn) throw fail(422, 'VALIDATION', 'Vaccine expiry date must be on or after its received date.');
+  const row = await one(
+    `INSERT INTO vaccine_stock_receipts
+      (vaccine_name, batch_number, manufacturer, quantity, expiry_date, received_on, notes, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+     RETURNING id, vaccine_name, batch_number, manufacturer, quantity, expiry_date, received_on, notes, created_at`,
+    [b.vaccine_name, b.batch_number, b.manufacturer || null, b.quantity, b.expiry_date, receivedOn, b.notes || null, req.user.id]);
+  await audit(req, 'VACCINE_STOCK_RECEIVED', 'vaccine_stock_receipts', row.id,
+    `${row.vaccine_name}, batch ${row.batch_number}, quantity ${row.quantity}`);
+  ok(res, { stock: row }, 'Vaccine stock received', 201);
+}));
+
+adminRouter.post('/vaccine-stock/transfers', requireRole('pharmacy'), validate(vaccineTransferSchema), wrap(async (req, res) => {
+  const { stock_receipt_id: receiptId, unit_name: unitName, quantity, notes } = req.body;
+  const transfer = await tx(async (client) => {
+    const receipt = (await client.query(
+      'SELECT id, vaccine_name, batch_number, expiry_date FROM vaccine_stock_receipts WHERE id=$1',
+      [receiptId])).rows[0];
+    if (!receipt) throw fail(404, 'NOT_FOUND', 'Vaccine stock batch not found.');
+    if (String(receipt.expiry_date).slice(0, 10) < new Date().toISOString().slice(0, 10)) {
+      throw fail(422, 'VALIDATION', 'Expired vaccine stock cannot be issued to a pharmacy unit.');
+    }
+    const available = Number((await client.query(
+      `SELECT r.quantity - coalesce(sum(t.quantity),0) AS available
+       FROM vaccine_stock_receipts r
+       LEFT JOIN vaccine_stock_transfers t ON t.stock_receipt_id=r.id
+       WHERE r.id=$1 GROUP BY r.id, r.quantity`, [receiptId])).rows[0].available);
+    if (quantity > available) throw fail(409, 'INSUFFICIENT_STOCK', `Only ${available} doses remain in the central pharmacy store for this batch.`);
+    const row = (await client.query(
+      `INSERT INTO vaccine_stock_transfers (stock_receipt_id, unit_name, quantity, issued_by, notes)
+       VALUES ($1,$2,$3,$4,$5) RETURNING id, stock_receipt_id, unit_name, quantity, notes, created_at`,
+      [receiptId, unitName, quantity, req.user.id, notes || null])).rows[0];
+    return { ...row, vaccine_name: receipt.vaccine_name, batch_number: receipt.batch_number };
+  });
+  await audit(req, 'VACCINE_STOCK_TRANSFERRED', 'vaccine_stock_transfers', transfer.id,
+    `${transfer.vaccine_name}, batch ${transfer.batch_number}, quantity ${transfer.quantity}, unit ${unitName}`);
+  ok(res, { transfer }, 'Vaccine stock issued to pharmacy unit', 201);
+}));
+
+adminRouter.get('/reports/vaccine-stock', requireRole('pharmacy', 'finance'), wrap(async (_req, res) => {
+  const [summary, batches, byUnit] = await Promise.all([
+    q(`SELECT r.vaccine_name, sum(r.quantity) AS total_received,
+              sum(r.quantity - coalesce(t.transferred,0)) AS central_on_hand,
+              sum(coalesce(t.transferred,0)) AS total_issued_to_units,
+              sum(coalesce(u.administered,0)) AS doses_administered,
+              sum(coalesce(u.wasted,0)) AS doses_wasted,
+              count(*) AS batch_count,
+              count(*) FILTER (WHERE r.expiry_date < CURRENT_DATE) AS expired_batches,
+              count(*) FILTER (WHERE r.expiry_date >= CURRENT_DATE AND r.expiry_date < CURRENT_DATE + INTERVAL '91 days') AS expiring_batches
+       FROM vaccine_stock_receipts r
+       LEFT JOIN (SELECT stock_receipt_id, sum(quantity) AS transferred FROM vaccine_stock_transfers GROUP BY stock_receipt_id) t ON t.stock_receipt_id=r.id
+       LEFT JOIN (SELECT stock_receipt_id,
+                         sum(quantity) FILTER (WHERE usage_type='ADMINISTERED') AS administered,
+                         sum(quantity) FILTER (WHERE usage_type='WASTED') AS wasted
+                  FROM vaccine_stock_usages GROUP BY stock_receipt_id) u ON u.stock_receipt_id=r.id
+       GROUP BY r.vaccine_name ORDER BY r.vaccine_name`),
+    q(`SELECT r.id AS stock_receipt_id, r.vaccine_name, r.batch_number, r.manufacturer, r.quantity AS total_received,
+              r.quantity - coalesce(t.transferred,0) AS central_on_hand, r.expiry_date, r.received_on,
+              coalesce(t.transferred,0) AS total_issued_to_units,
+              coalesce(u.administered,0) AS doses_administered, coalesce(u.wasted,0) AS doses_wasted,
+              CASE WHEN r.expiry_date < CURRENT_DATE THEN 'EXPIRED'
+                   WHEN r.expiry_date < CURRENT_DATE + INTERVAL '91 days' THEN 'EXPIRING'
+                   ELSE 'IN_STOCK' END AS status
+       FROM vaccine_stock_receipts r
+       LEFT JOIN (SELECT stock_receipt_id, sum(quantity) AS transferred FROM vaccine_stock_transfers GROUP BY stock_receipt_id) t ON t.stock_receipt_id=r.id
+       LEFT JOIN (SELECT stock_receipt_id,
+                         sum(quantity) FILTER (WHERE usage_type='ADMINISTERED') AS administered,
+                         sum(quantity) FILTER (WHERE usage_type='WASTED') AS wasted
+                  FROM vaccine_stock_usages GROUP BY stock_receipt_id) u ON u.stock_receipt_id=r.id
+       ORDER BY r.expiry_date, r.vaccine_name, r.batch_number`),
+    q(`WITH issued AS (
+         SELECT stock_receipt_id, unit_name, sum(quantity) AS quantity
+         FROM vaccine_stock_transfers GROUP BY stock_receipt_id, unit_name
+       ), used AS (
+         SELECT stock_receipt_id, unit_name,
+                sum(quantity) FILTER (WHERE usage_type='ADMINISTERED') AS administered,
+                sum(quantity) FILTER (WHERE usage_type='WASTED') AS wasted
+         FROM vaccine_stock_usages GROUP BY stock_receipt_id, unit_name
+       )
+       SELECT i.unit_name, r.vaccine_name, sum(i.quantity) AS issued,
+              sum(i.quantity - coalesce(u.administered,0) - coalesce(u.wasted,0)) AS on_hand,
+              sum(coalesce(u.administered,0)) AS doses_administered,
+              sum(coalesce(u.wasted,0)) AS doses_wasted
+       FROM issued i JOIN vaccine_stock_receipts r ON r.id=i.stock_receipt_id
+       LEFT JOIN used u ON u.stock_receipt_id=i.stock_receipt_id AND u.unit_name=i.unit_name
+       GROUP BY i.unit_name, r.vaccine_name ORDER BY i.unit_name, r.vaccine_name`),
+  ]);
+  ok(res, { summary: summary.rows, batches: batches.rows, by_unit: byUnit.rows, generated_at: new Date().toISOString() }, 'Vaccine stock report');
+}));
+
+adminRouter.get('/nursing/daily-reports', wrap(async (req, res) => {
+  if (!await hasStaffPermission(req.user, 'nursing_daily_report')) {
+    throw fail(403, 'FORBIDDEN', 'You do not have permission to access nursing daily reports.');
+  }
+  const date = String(req.query.date || new Date().toISOString().slice(0, 10));
+  if (!isValidDate(date)) throw fail(422, 'VALIDATION', 'Enter a valid report date.');
+  const rows = (await q(
+    `SELECT r.*, u.full_name AS submitted_by_name, s.vaccine_name, s.batch_number,
+            coalesce((SELECT sum(quantity) FROM vaccine_stock_usages
+                      WHERE usage_type='ADMINISTERED' AND created_at::date=r.report_date AND unit_name=r.unit_name), 0) AS doses_administered
+     FROM nursing_daily_reports r
+     JOIN users u ON u.id=r.submitted_by
+     LEFT JOIN vaccine_stock_receipts s ON s.id=r.waste_stock_receipt_id
+     WHERE r.report_date=$1 ORDER BY r.created_at DESC`, [date])).rows;
+  const stock = (await q(
+    `SELECT r.id AS stock_receipt_id, r.vaccine_name, r.batch_number, r.expiry_date,
+            t.unit_name, sum(t.quantity)
+              - coalesce((SELECT sum(u.quantity) FROM vaccine_stock_usages u
+                          WHERE u.stock_receipt_id=r.id AND u.unit_name=t.unit_name),0) AS available
+     FROM vaccine_stock_transfers t
+     JOIN vaccine_stock_receipts r ON r.id=t.stock_receipt_id
+     WHERE r.expiry_date >= CURRENT_DATE
+     GROUP BY r.id, r.vaccine_name, r.batch_number, r.expiry_date, t.unit_name
+     HAVING sum(t.quantity)
+       - coalesce((SELECT sum(u.quantity) FROM vaccine_stock_usages u
+                   WHERE u.stock_receipt_id=r.id AND u.unit_name=t.unit_name),0) > 0
+     ORDER BY r.expiry_date, r.vaccine_name, t.unit_name`)).rows;
+  const units = (await q(
+    `SELECT name AS unit_name FROM services
+     WHERE is_active AND department_id=(SELECT id FROM departments WHERE slug='pharmacy')
+     UNION SELECT DISTINCT unit_name FROM vaccine_stock_transfers
+     UNION SELECT DISTINCT unit_name FROM nursing_daily_reports
+     UNION SELECT 'OPD vaccination centre' AS unit_name
+     ORDER BY unit_name`)).rows;
+  ok(res, { reports: rows, stock, units, date }, 'Nursing daily reports');
+}));
+
+adminRouter.get('/nursing/dhis2-status', wrap(async (req, res) => {
+  if (!await hasStaffPermission(req.user, 'nursing_daily_report')) {
+    throw fail(403, 'FORBIDDEN', 'You do not have permission to access nursing reports.');
+  }
+  const dataElements = config.dhis2DataElements;
+  const metadataConfigured = Boolean(config.dhis2DataSetUid && config.dhis2OrgUnitUid
+    && dataElements.vaccinationActivity && dataElements.dosesAdministered
+    && dataElements.dosesWasted && dataElements.adverseEvents);
+  const credentialsConfigured = Boolean(config.dhis2AccessToken || (config.dhis2Username && config.dhis2Password));
+  ok(res, {
+    configured: metadataConfigured && credentialsConfigured && config.dhis2BaseUrl === 'https://tbh.ephi.gov.et/api',
+    metadata_configured: metadataConfigured,
+    credentials_configured: credentialsConfigured,
+    server: 'tbh.ephi.gov.et',
+  }, 'DHIS2 integration status');
+}));
+
+adminRouter.post('/nursing/daily-reports', validate(nursingReportSchema), wrap(async (req, res) => {
+  if (!await hasStaffPermission(req.user, 'nursing_daily_report')) {
+    throw fail(403, 'FORBIDDEN', 'You do not have permission to submit nursing daily reports.');
+  }
+  const b = req.body;
+  if (!isValidDate(b.report_date) || b.report_date > new Date().toISOString().slice(0, 10)) {
+    throw fail(422, 'VALIDATION', 'Report date must be valid and cannot be in the future.');
+  }
+  if (b.doses_wasted > 0 && !b.waste_stock_receipt_id) {
+    throw fail(422, 'VALIDATION', 'Select the vaccine batch used for the reported wastage.');
+  }
+  const saved = await tx(async (client) => {
+    let receipt = null;
+    if (b.doses_wasted > 0) {
+      receipt = (await client.query(
+        'SELECT id, vaccine_name, batch_number FROM vaccine_stock_receipts WHERE id=$1',
+        [b.waste_stock_receipt_id])).rows[0];
+      if (!receipt) throw fail(404, 'NOT_FOUND', 'Vaccine stock batch not found.');
+      const available = Number((await client.query(
+        `SELECT
+           (SELECT coalesce(sum(quantity),0) FROM vaccine_stock_transfers WHERE stock_receipt_id=$1 AND unit_name=$2)
+           - (SELECT coalesce(sum(quantity),0) FROM vaccine_stock_usages WHERE stock_receipt_id=$1 AND unit_name=$2) AS available`,
+        [receipt.id, b.unit_name])).rows[0].available);
+      if (b.doses_wasted > available) throw fail(409, 'INSUFFICIENT_STOCK', `Only ${available} doses remain in ${b.unit_name} for this batch.`);
+    }
+    const row = (await client.query(
+      `INSERT INTO nursing_daily_reports
+        (report_date, unit_name, vaccination_activity, adverse_events, doses_wasted, waste_stock_receipt_id, notes, submitted_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       ON CONFLICT (report_date, unit_name) DO NOTHING
+       RETURNING id, report_date, unit_name, vaccination_activity, adverse_events, doses_wasted, waste_stock_receipt_id, notes, submitted_by, dhis2_status`,
+      [b.report_date, b.unit_name, b.vaccination_activity, b.adverse_events, b.doses_wasted,
+       b.doses_wasted ? b.waste_stock_receipt_id : null, b.notes || null, req.user.id])).rows[0];
+    if (!row) throw fail(409, 'DUPLICATE_REPORT', 'A nursing report has already been submitted for this unit and date.');
+    if (b.doses_wasted > 0) {
+      await client.query(
+        `INSERT INTO vaccine_stock_usages (stock_receipt_id, unit_name, usage_type, quantity, recorded_by)
+         VALUES ($1,$2,'WASTED',$3,$4)`,
+        [receipt.id, b.unit_name, b.doses_wasted, req.user.id]);
+    }
+    return row;
+  });
+  await audit(req, 'NURSING_DAILY_REPORT_SUBMITTED', 'nursing_daily_reports', saved.id,
+    `date ${b.report_date}, vaccination activity ${b.vaccination_activity ? 'yes' : 'no'}, unit ${b.unit_name}`);
+  ok(res, { report: saved }, 'Nursing daily report submitted', 201);
+}));
+
+adminRouter.post('/nursing/daily-reports/:id/dhis2', wrap(async (req, res) => {
+  if (!await hasStaffPermission(req.user, 'nursing_daily_report')) {
+    throw fail(403, 'FORBIDDEN', 'You do not have permission to submit nursing reports to DHIS2.');
+  }
+  const report = await one(
+    `SELECT r.*,
+            coalesce((SELECT sum(quantity) FROM vaccine_stock_usages
+                      WHERE usage_type='ADMINISTERED' AND created_at::date=r.report_date AND unit_name=r.unit_name), 0) AS doses_administered
+     FROM nursing_daily_reports r
+     WHERE r.id=$1`, [Number(req.params.id)]);
+  if (!report) throw fail(404, 'NOT_FOUND', 'Nursing daily report not found.');
+  const dataElements = config.dhis2DataElements;
+  const credentialsConfigured = Boolean(config.dhis2AccessToken || (config.dhis2Username && config.dhis2Password));
+  const metadataConfigured = Boolean(config.dhis2DataSetUid && config.dhis2OrgUnitUid
+    && dataElements.vaccinationActivity && dataElements.dosesAdministered
+    && dataElements.dosesWasted && dataElements.adverseEvents);
+  let endpoint;
+  try {
+    endpoint = new URL(config.dhis2BaseUrl);
+  } catch {
+    throw fail(503, 'DHIS2_NOT_CONFIGURED', 'DHIS2 integration is not configured. Ask the administrator to configure server-side DHIS2 settings.');
+  }
+  if (endpoint.protocol !== 'https:' || endpoint.hostname !== 'tbh.ephi.gov.et'
+      || !credentialsConfigured || !metadataConfigured) {
+    throw fail(503, 'DHIS2_NOT_CONFIGURED', 'DHIS2 submission is disabled until an authorized service account and the data set, organization unit, and data-element UIDs are configured.');
+  }
+  const period = String(report.report_date).slice(0, 10).replaceAll('-', '');
+  const value = (dataElement, number) => ({ dataElement, period, orgUnit: config.dhis2OrgUnitUid, value: String(number) });
+  const payload = {
+    dataSet: config.dhis2DataSetUid,
+    completeDate: String(report.report_date).slice(0, 10),
+    orgUnit: config.dhis2OrgUnitUid,
+    dataValues: [
+      value(dataElements.vaccinationActivity, report.vaccination_activity ? 1 : 0),
+      value(dataElements.dosesAdministered, report.doses_administered),
+      value(dataElements.dosesWasted, report.doses_wasted),
+      value(dataElements.adverseEvents, report.adverse_events ? 1 : 0),
+    ],
+  };
+  const headers = { 'Content-Type': 'application/json' };
+  if (config.dhis2AccessToken) headers.Authorization = `Bearer ${config.dhis2AccessToken}`;
+  else headers.Authorization = `Basic ${Buffer.from(`${config.dhis2Username}:${config.dhis2Password}`).toString('base64')}`;
+  let response;
+  try {
+    response = await fetch(new URL('dataValueSets', `${endpoint.href.replace(/\/?$/, '/')}`), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch (error) {
+    if (error.name === 'TimeoutError' || error.name === 'AbortError') {
+      throw fail(504, 'DHIS2_TIMEOUT', 'DHIS2 did not respond in time. The report remains saved locally and can be retried.');
+    }
+    console.error('[dhis2] report submission failed:', error.message);
+    throw fail(502, 'DHIS2_UNAVAILABLE', 'DHIS2 could not be reached. The report remains saved locally and can be retried.');
+  }
+  const responseBody = await response.text();
+  if (!response.ok) {
+    console.error(`[dhis2] report ${report.id} rejected with HTTP ${response.status}`);
+    throw fail(502, 'DHIS2_REJECTED', 'DHIS2 rejected the report. Check the configured data set and data-element mappings; the report remains saved locally.');
+  }
+  let importSummary;
+  try { importSummary = JSON.parse(responseBody); } catch { importSummary = null; }
+  if (importSummary?.status === 'ERROR' || Number(importSummary?.importCount?.ignored || 0) > 0) {
+    console.error(`[dhis2] report ${report.id} import returned errors`);
+    throw fail(502, 'DHIS2_REJECTED', 'DHIS2 did not accept all report values. Check data-set period and element mappings; the report remains saved locally.');
+  }
+  await q(`UPDATE nursing_daily_reports SET dhis2_status='SUBMITTED', dhis2_submitted_at=now() WHERE id=$1`, [report.id]);
+  await audit(req, 'NURSING_REPORT_SUBMITTED_DHIS2', 'nursing_daily_reports', report.id, `date ${String(report.report_date).slice(0, 10)}`);
+  ok(res, { id: report.id, dhis2_status: 'SUBMITTED' }, 'Report submitted to DHIS2');
+}));
+
+adminRouter.patch('/users/:id/permissions', requireRole(), validate(z.object({
+  yellow_fever_manager: z.boolean(),
+  nursing_daily_report: z.boolean(),
+})), wrap(async (req, res) => {
+  const userId = Number(req.params.id);
+  const target = await one(
+    `SELECT u.id, r.code AS role FROM users u JOIN roles r ON r.id=u.role_id
+     WHERE u.id=$1 AND u.deleted_at IS NULL`, [userId]);
+  if (!target || target.role === 'patient') throw fail(404, 'NOT_FOUND', 'Staff account not found.');
+  const permissions = [
+    ['yellow_fever_manager', req.body.yellow_fever_manager],
+    ['nursing_daily_report', req.body.nursing_daily_report],
+  ];
+  await tx(async (client) => {
+    for (const [permission, enabled] of permissions) {
+      if (enabled) {
+        await client.query(
+          `INSERT INTO staff_permissions (user_id, permission_code, granted_by)
+           VALUES ($1,$2,$3) ON CONFLICT (user_id, permission_code)
+           DO UPDATE SET granted_by=EXCLUDED.granted_by, granted_at=now()`,
+          [userId, permission, req.user.id]);
+      } else {
+        await client.query('DELETE FROM staff_permissions WHERE user_id=$1 AND permission_code=$2', [userId, permission]);
+      }
+    }
+  });
+  await audit(req, 'STAFF_PERMISSIONS_UPDATED', 'users', userId,
+    permissions.filter(([, enabled]) => enabled).map(([permission]) => permission).join(',') || 'revoked all custom permissions');
+  ok(res, { permissions: Object.fromEntries(permissions) }, 'Staff permissions updated');
+}));
+
 // ---------- staff management (admin only) ----------
 const STAFF_ROLES = ['super_admin','hospital_admin','hr_admin','receptionist','doctor','nurse','pharmacy','laboratory','finance','content_manager'];
 
 adminRouter.get('/users', requireRole(), wrap(async (_req, res) => {
   const rows = (await q(
     `SELECT u.id, u.username, u.email, u.phone, u.full_name, r.code AS role, d.name AS department,
-            u.is_active, u.last_login_at, u.created_at
+            u.is_active, u.last_login_at, u.created_at,
+            EXISTS (SELECT 1 FROM staff_permissions p WHERE p.user_id=u.id AND p.permission_code='yellow_fever_manager') AS can_manage_yellow_fever,
+            EXISTS (SELECT 1 FROM staff_permissions p WHERE p.user_id=u.id AND p.permission_code='nursing_daily_report') AS can_submit_nursing_daily_report
      FROM users u JOIN roles r ON r.id=u.role_id LEFT JOIN departments d ON d.id=u.department_id
      WHERE u.deleted_at IS NULL AND r.code != 'patient' ORDER BY u.full_name`)).rows;
   ok(res, { users: rows }, 'Users');
@@ -108,7 +475,7 @@ adminRouter.post('/users', requireRole(), validate(userCreateSchema), wrap(async
 }));
 
 const userPatchSchema = z.object({
-  action: z.enum(['enable', 'disable', 'reset_password', 'update', 'delete']),
+  action: z.enum(['enable', 'disable', 'reset_password', 'update']),
   password: z.string().min(10).max(200).optional(),
   full_name: z.string().min(2).max(150).optional(),
   role: z.enum(STAFF_ROLES).optional(),
@@ -116,18 +483,13 @@ const userPatchSchema = z.object({
 });
 adminRouter.patch('/users/:id', requireRole(), validate(userPatchSchema), wrap(async (req, res) => {
   const id = Number(req.params.id);
-  const target = await one('SELECT u.*, r.code AS role_code FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=$1 AND u.deleted_at IS NULL', [id]);
+  const target = await one('SELECT u.*, r.code AS role_code FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=$1', [id]);
   if (!target) throw fail(404, 'NOT_FOUND', 'User not found.');
-  const { action } = req.body;
-  if ((target.role_code === 'super_admin' || (action === 'update' && req.body.role === 'super_admin'))
-      && req.user.role !== 'super_admin') {
+  if (req.user.role !== 'super_admin' && (target.role_code === 'super_admin' || req.body.role === 'super_admin')) {
     throw fail(403, 'FORBIDDEN', 'Only a super administrator can manage super administrator accounts.');
   }
-  if (action === 'delete') {
-    if (id === req.user.id) throw fail(422, 'VALIDATION', 'You cannot delete your own account.');
-    await q('UPDATE users SET deleted_at=now(), is_active=false, refresh_token_hash=NULL, updated_at=now() WHERE id=$1', [id]);
-    await audit(req, 'USER_DELETED', 'users', id, 'Account removed from staff lists');
-  } else if (action === 'disable') {
+  const { action } = req.body;
+  if (action === 'disable') {
     if (id === req.user.id) throw fail(422, 'VALIDATION', 'You cannot deactivate your own account.');
     await q('UPDATE users SET is_active=false, refresh_token_hash=NULL WHERE id=$1', [id]);
     await audit(req, 'USER_DISABLED', 'users', id);
@@ -240,7 +602,7 @@ adminRouter.patch('/news/:id', requireRole('content_manager'), validate(newsSche
 }));
 
 // ---------- settings CMS ----------
-adminRouter.get('/settings', requireRole('content_manager'), wrap(async (_req, res) => {
+adminRouter.get('/settings', requireRole(), wrap(async (_req, res) => {
   const rows = (await q('SELECT key, value, description, updated_at FROM hospital_settings ORDER BY key')).rows;
   ok(res, { settings: rows }, 'Settings');
 }));
@@ -311,9 +673,9 @@ adminRouter.post('/contact-messages/:id/read', requireRole('content_manager'), w
 adminRouter.get('/audit', requireRole(), wrap(async (req, res) => {
   const params = []; const where = ['1=1'];
   if (req.query.action) { params.push(String(req.query.action).toUpperCase()); where.push(`action = $${params.length}`); }
-  if (req.query.user) { params.push(`%${req.query.user}%`); where.push(`actor ILIKE $${params.length}`); }
-  if (req.query.from) { params.push(req.query.from); where.push(`created_at::date >= $${params.length}`); }
-  if (req.query.to) { params.push(req.query.to); where.push(`created_at::date <= $${params.length}`); }
+  if (req.query.user) { params.push(`%${req.query.user}%`); where.push(`actor LIKE $${params.length}`); }
+  if (req.query.from) { params.push(req.query.from); where.push(`created_at::date >= $${params.length}::date`); }
+  if (req.query.to) { params.push(req.query.to); where.push(`created_at::date <= $${params.length}::date`); }
   const rows = (await q(
     `SELECT id, actor, role_code, action, entity, entity_id, result, detail, ip, created_at
      FROM audit_logs WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT 200`, params)).rows;
@@ -325,11 +687,11 @@ adminRouter.get('/reports/appointments', requireRole('finance', 'receptionist'),
   const from = req.query.from || new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
   const to = req.query.to || new Date().toISOString().slice(0, 10);
   const [byDay, byDept, byStatus, cancellations] = await Promise.all([
-    q(`SELECT created_at::date AS day, count(*) c FROM appointments WHERE created_at::date BETWEEN $1 AND $2 GROUP BY 1 ORDER BY 1`, [from, to]),
+    q(`SELECT created_at::date AS day, count(*) c FROM appointments WHERE created_at::date BETWEEN $1::date AND $2::date GROUP BY 1 ORDER BY 1`, [from, to]),
     q(`SELECT coalesce(d.name,'Unassigned') AS department, count(*) c FROM appointments a LEFT JOIN departments d ON d.id=a.department_id
-       WHERE a.created_at::date BETWEEN $1 AND $2 GROUP BY 1 ORDER BY c DESC`, [from, to]),
-    q(`SELECT status, count(*) c FROM appointments WHERE created_at::date BETWEEN $1 AND $2 GROUP BY 1`, [from, to]),
-    one(`SELECT count(*) c FROM appointments WHERE status IN ('CANCELLED','NO_SHOW') AND created_at::date BETWEEN $1 AND $2`, [from, to]),
+       WHERE date(a.created_at) BETWEEN $1 AND $2 GROUP BY 1 ORDER BY c DESC`, [from, to]),
+    q(`SELECT status, count(*) c FROM appointments WHERE created_at::date BETWEEN $1::date AND $2::date GROUP BY 1`, [from, to]),
+    one(`SELECT count(*) c FROM appointments WHERE status IN ('CANCELLED','NO_SHOW') AND created_at::date BETWEEN $1::date AND $2::date`, [from, to]),
   ]);
   ok(res, { from, to, by_day: byDay.rows, by_department: byDept.rows, by_status: byStatus.rows, cancellations: Number(cancellations.c) }, 'Report');
 }));

@@ -34,7 +34,7 @@ export default function Contact() {
             <p><strong>Address:</strong> {settings.address}</p>
             <p><strong>Phone:</strong> <a href={`tel:${(settings.phone_main || '').replace(/\s/g, '')}`} style={{ color: 'var(--red)', fontWeight: 700 }}>{settings.phone_main}</a></p>
             <p><strong>Emergency:</strong> open 24 hours, 7 days — come directly to the Emergency &amp; Trauma Unit</p>
-            {settings.working_hours && <p><strong>Working hours:</strong> {settings.working_hours}</p>}
+            <p><strong>Working hours:</strong> {settings.working_hours}</p>
             <p style={{ marginTop: 12 }}>
               <a className="btn btn-outline btn-sm" target="_blank" rel="noopener noreferrer"
                 href={`https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}`}>

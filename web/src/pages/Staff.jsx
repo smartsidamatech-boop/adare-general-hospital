@@ -1,18 +1,19 @@
 // Staff application: receptionist queue (real-time SSE), patients, payments,
 // news CMS, users, audit, reports — role-aware navigation, server-enforced RBAC.
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
-import { api, get, post, patch, auth, connectEvents, tryRefresh } from '../lib/api.js';
+import { api, get, post, patch, auth, connectEvents } from '../lib/api.js';
 import HRCredentialsView from '../components/HRCredentialsView.jsx';
-import ResearchDocumentsView from '../components/ResearchDocumentsView.jsx';
 
 const NAV = [
   ['dashboard', '▦ Dashboard', ['receptionist', 'doctor', 'nurse', 'finance', 'content_manager', 'pharmacy', 'laboratory']],
   ['appointments', '🗓 Appointments', ['receptionist', 'doctor', 'nurse']],
+  ['yellow-fever-appointments', '💉 Yellow Fever appointments', []],
+  ['nursing-daily-report', '📝 Nursing daily report', []],
   ['patients', '👥 Patients', ['receptionist', 'doctor', 'nurse']],
+  ['vaccine-stock', '💉 Vaccine stock', ['pharmacy']],
+  ['vaccine-stock-report', '📋 Vaccine stock report', ['pharmacy', 'finance']],
   ['payments', '₵ Payments', ['finance', 'receptionist']],
   ['news', '📰 News CMS', ['content_manager']],
-  ['research', '📚 Research & Documents', ['content_manager']],
   ['procurement', '📄 Tenders', ['content_manager']],
   ['doctors', '🩺 Doctor images', ['content_manager']],
   ['messages', '✉ Messages', ['content_manager']],
@@ -33,11 +34,7 @@ function Toasts({ items }) {
 function Login({ onDone }) {
   const [f, setF] = useState({ username: '', password: '' });
   const [state, setState] = useState({ busy: false, error: '' });
-  const [lampOn, setLampOn] = useState(false);
-  const [recoveryMode, setRecoveryMode] = useState(false);
-  const [recoveryState, setRecoveryState] = useState({ busy: false, error: '', message: '' });
-  const lampPullStart = useRef(null);
-  const suppressLampClickUntil = useRef(0);
+  const [showPassword, setShowPassword] = useState(false);
 
   const finish = (d) => {
     auth.set(d);
@@ -47,230 +44,74 @@ function Login({ onDone }) {
   const submit = async (e) => {
     e.preventDefault();
     setState({ busy: true, error: '' });
-    try { finish(await post('/auth/login', f)); }
-    catch (err) { setState({ busy: false, error: err.message }); }
-  };
-  const requestReset = async (e) => {
-    e.preventDefault();
-    setRecoveryState({ busy: true, error: '', message: '' });
-    try {
-      const result = await post('/auth/password-reset/request', {});
-      setRecoveryState({ busy: false, error: '', message: result.message });
-    } catch (err) {
-      setRecoveryState({ busy: false, error: err.message, message: '' });
+    try { finish(await post('/auth/login', { ...f, username: f.username.trim() })); }
+    catch (err) {
+      setState({
+        busy: false,
+        error: err instanceof TypeError && /fetch/i.test(err.message)
+          ? 'Unable to reach the login service. Check your connection and try again.'
+          : err.message,
+      });
     }
-  };
-  const startLampPull = (e) => {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    lampPullStart.current = e.clientY;
-    e.currentTarget.setPointerCapture(e.pointerId);
-  };
-  const finishLampPull = (e) => {
-    if (lampPullStart.current === null) return;
-    const distance = e.clientY - lampPullStart.current;
-    lampPullStart.current = null;
-    if (Math.abs(distance) > 8) {
-      suppressLampClickUntil.current = Date.now() + 300;
-      if (distance > 18) setLampOn(value => !value);
-    }
-  };
-  const toggleLamp = (e) => {
-    const isDragClick = e.detail > 0 && Date.now() < suppressLampClickUntil.current;
-    suppressLampClickUntil.current = 0;
-    if (isDragClick) return;
-    setLampOn(value => !value);
   };
 
   return (
-    <main className={`staff-login-page${lampOn ? '' : ' is-lamp-off'}`}>
-      <div className="staff-login-wrap">
-        <header className="staff-login-brand">
-          <img src="/logo-192.png" alt="Adare General Hospital logo" width="54" height="54" />
-          <div>
-            <p className="staff-login-kicker">Secure staff workspace</p>
-            <h1>Adare General Hospital</h1>
+    <main className="staff-login">
+      <div className="staff-login__top">
+        <a className="staff-login__brand" href="/" aria-label="Adare General Hospital home">
+          <img src="/logo-192.png" alt="" width="44" height="44" />
+          <span>ADARE <small>GENERAL HOSPITAL</small></span>
+        </a>
+        <a className="staff-login__home" href="/">← Public website</a>
+      </div>
+      <div className="staff-login__layout">
+        <section className="staff-login__intro" aria-labelledby="staff-login-title">
+          <span className="staff-login__eyebrow">ADMIN &amp; STAFF PORTAL</span>
+          <h1 id="staff-login-title">Your hospital, working as one.</h1>
+          <p>A secure workspace for hospital administrators and staff to manage care, people and daily operations.</p>
+          <div className="staff-login__capabilities" aria-label="Portal areas">
+            <span>Administration</span><span>Clinical teams</span><span>Hospital operations</span>
           </div>
-        </header>
+          <div className="staff-login__trust">
+            <span aria-hidden="true">✓</span>
+            <div><strong>Authorized access only</strong><small>Sign-in activity is recorded for security.</small></div>
+          </div>
+        </section>
 
-        <div className="staff-login-shell">
-          <section className="staff-login-editor" aria-label="Adare staff portal">
-            <div className="staff-editor-copy">
-              <p className="staff-login-kicker">One team. Better care.</p>
-              <h2>Care begins with <span>our team.</span></h2>
-              <p>Sign in to support patients and keep hospital services moving.</p>
+        <div className="staff-login__content">
+          {state.error && <div className="alert error staff-login__error" role="alert">{state.error}</div>}
+          <form onSubmit={submit} className="staff-login__card">
+            <div className="staff-login__card-mark" aria-hidden="true">✦</div>
+            <span className="staff-login__card-kicker">SECURE WORKPLACE ACCESS</span>
+            <h2>Welcome back</h2>
+            <p className="muted staff-login__hint">Sign in with your hospital account to open your dashboard.</p>
+            <div className="field">
+              <label htmlFor="s-user">Username or email</label>
+              <input id="s-user" type="text" required minLength={2} maxLength={150} disabled={state.busy} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="Enter your hospital username" value={f.username} onChange={e => setF(v => ({ ...v, username: e.target.value }))} />
             </div>
-            <div className="staff-bedside-scene">
-              <svg viewBox="0 0 360 220" aria-hidden="true" focusable="false">
-                <defs>
-                  <radialGradient id="staff-lamp-glow">
-                    <stop offset="0" stopColor="#d7a64c" stopOpacity=".3" />
-                    <stop offset="1" stopColor="#d7a64c" stopOpacity="0" />
-                  </radialGradient>
-                  <linearGradient id="staff-lamp-shade" x1="0" x2="1">
-                    <stop offset="0" stopColor="#242b33" />
-                    <stop offset=".5" stopColor="#303741" />
-                    <stop offset="1" stopColor="#1c232b" />
-                  </linearGradient>
-                </defs>
-                <ellipse className="staff-lamp-glow" cx="136" cy="112" rx="134" ry="98" fill="url(#staff-lamp-glow)" />
-                <path d="M218 103v75m0-42c34-6 71 1 112 22v20H218" fill="#131a22" stroke="#313a45" strokeWidth="2" />
-                <path d="M231 135c10-15 28-17 42-4l8 9h-50z" fill="#252d36" />
-                <path d="M79 146h99v12H79z" fill="#303741" />
-                <path d="M87 158h83v39H87z" fill="#1d252e" stroke="#343d48" strokeWidth="2" />
-                <path d="M87 174h83" stroke="#343d48" strokeWidth="2" />
-                <circle cx="128" cy="166" r="2" fill="#d7a64c" />
-                <path d="M98 197v12m61-12v12" stroke="#252d36" strokeWidth="5" strokeLinecap="round" />
-                <path d="M123 144V103m-10 2h20m-26 39h32" stroke="#737d88" strokeWidth="3" strokeLinecap="round" />
-                <path d="M92 60c4-16 17-24 39-24s35 8 39 24l-9 43h-60z" fill="url(#staff-lamp-shade)" stroke="#414a55" strokeWidth="2" />
-                <path d="M166 61v49" stroke="#85817a" strokeWidth="1.5" />
-                <path className="staff-lamp-rim" d="M101 103h61" stroke="#d7a64c" strokeOpacity=".7" strokeWidth="2" />
-                <ellipse cx="123" cy="144" rx="20" ry="5" fill="#424b55" />
-              </svg>
-              <button
-                type="button"
-                className="staff-lamp-pull"
-                aria-label={lampOn ? 'Turn off bedside lamp and hide sign-in' : 'Turn on bedside lamp and reveal sign-in'}
-                aria-pressed={lampOn}
-                title={lampOn ? 'Pull down or tap to turn the lamp off' : 'Pull down or tap to turn the lamp on'}
-                onPointerDown={startLampPull}
-                onPointerUp={finishLampPull}
-                onPointerCancel={() => { lampPullStart.current = null; }}
-                onClick={toggleLamp}
-              />
+            <div className="field">
+              <label htmlFor="s-pass">Password</label>
+              <div className="staff-login__password">
+                <input id="s-pass" required maxLength={200} disabled={state.busy} type={showPassword ? 'text' : 'password'} autoComplete="current-password" value={f.password} onChange={e => setF(v => ({ ...v, password: e.target.value }))} />
+                <button type="button" className="staff-login__password-toggle" disabled={state.busy} aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword} onClick={() => setShowPassword(value => !value)}>
+                  {showPassword ? 'Hide' : 'Show'}
+                </button>
+              </div>
             </div>
-            <p className="staff-lamp-hint" role="status">
-              {lampOn ? 'Sign-in is ready. Pull the cord down or tap it to switch off the light.' : 'Pull the cord down or tap it to reveal staff sign-in.'}
-            </p>
-            <p className="staff-login-security"><span aria-hidden="true">●</span> Authorized staff access</p>
-          </section>
+            <button className="btn btn-primary staff-login__submit" disabled={state.busy}>
+              {state.busy ? 'Signing in…' : 'Sign in securely'} <span aria-hidden="true">→</span>
+            </button>
+            <p className="staff-login__security"><span aria-hidden="true">▣</span> Your password is protected and never displayed.</p>
+          </form>
 
-          <section className="staff-login-panel" aria-hidden={!lampOn} inert={!lampOn}>
-            <div className="staff-login-panel-heading">
-              <p className="staff-login-kicker">{recoveryMode ? 'Account recovery' : 'Staff & administrator access'}</p>
-              <h2>{recoveryMode ? 'Reset administrator password' : 'Sign in'}</h2>
-              <p>
-                {recoveryMode
-                  ? 'Request a one-time reset link for the administrator account.'
-                  : 'Use your staff username or patient phone number/email.'}
-              </p>
-            </div>
-
-            {!recoveryMode && state.error && <div className="alert error" role="alert">{state.error}</div>}
-
-            {recoveryMode ? (
-              <form className="staff-login-form" onSubmit={requestReset}>
-                <p className="staff-login-help">
-                  If the administrator account is available, a reset link will be sent to the configured recovery mailbox.
-                </p>
-                {recoveryState.error && <div className="alert error" role="alert">{recoveryState.error}</div>}
-                {recoveryState.message && <div className="alert success" role="status">{recoveryState.message}</div>}
-                <button className="btn btn-primary staff-login-submit" disabled={recoveryState.busy}>
-                  {recoveryState.busy ? 'Sending…' : 'Send reset link'}
-                </button>
-                <button type="button" className="btn btn-ghost staff-login-recovery"
-                  onClick={() => { setRecoveryMode(false); setRecoveryState({ busy: false, error: '', message: '' }); }}>
-                  Back to sign in
-                </button>
-              </form>
-            ) : (
-              <form className="staff-login-form" onSubmit={submit}>
-                <div className="field">
-                  <label htmlFor="s-user">Username / Phone / Email</label>
-                  <input id="s-user" required autoComplete="username" value={f.username}
-                    onChange={e => setF(v => ({ ...v, username: e.target.value }))} />
-                </div>
-                <div className="field">
-                  <label htmlFor="s-pass">Password</label>
-                  <input id="s-pass" required type="password" autoComplete="current-password" value={f.password}
-                    onChange={e => setF(v => ({ ...v, password: e.target.value }))} />
-                </div>
-                <button className="btn btn-primary staff-login-submit" disabled={state.busy}>
-                  {state.busy ? 'Signing in…' : 'Sign in securely'}
-                </button>
-                <button type="button" className="btn btn-ghost staff-login-recovery"
-                  onClick={() => { setRecoveryMode(true); setRecoveryState({ busy: false, error: '', message: '' }); }}>
-                  Forgot password?
-                </button>
-              </form>
-            )}
-          </section>
-        </div>
-
-        <div className="staff-login-footer">
-          <p>Need a patient account? <a href="/portal">Register to book appointments and manage your care →</a></p>
-          <a href="/">← Public website</a>
+          <div className="staff-login__patient">
+            <div><strong>Here to manage your own care?</strong><p>Use the patient portal to book visits and follow your appointments.</p></div>
+            <a href="/portal">Patient sign in <span aria-hidden="true">→</span></a>
+          </div>
         </div>
       </div>
+      <footer className="staff-login__footer">Adare General Hospital <span>·</span> Hawassa, Sidama Region, Ethiopia</footer>
     </main>
-  );
-}
-
-function ResetPassword({ token }) {
-  const location = useLocation();
-  const navigate = useNavigate();
-  const [resetToken] = useState(token);
-  const [password, setPassword] = useState('');
-  const [confirmation, setConfirmation] = useState('');
-  const [state, setState] = useState({ busy: false, error: '', success: false });
-
-  useEffect(() => {
-    if (location.hash) navigate(location.pathname, { replace: true });
-  }, [location.hash, location.pathname, navigate]);
-
-  const submit = async (e) => {
-    e.preventDefault();
-    if (password !== confirmation) {
-      setState({ busy: false, error: 'The passwords do not match.', success: false });
-      return;
-    }
-    setState({ busy: true, error: '', success: false });
-    try {
-      await post('/auth/password-reset/confirm', { token: resetToken, password });
-      setState({ busy: false, error: '', success: true });
-    } catch (err) {
-      setState({ busy: false, error: err.message, success: false });
-    }
-  };
-
-  return (
-    <div style={{ minHeight: '100vh', background: 'linear-gradient(135deg, var(--navy-deep), var(--navy))', padding: '34px 18px' }}>
-      <div style={{ maxWidth: 520, margin: '0 auto' }}>
-        <div style={{ textAlign: 'center', color: '#fff', marginBottom: 26 }}>
-          <img src="/logo-192.png" alt="Adare General Hospital logo" width="64" height="64"
-            style={{ borderRadius: '50%', background: '#fff', border: '3px solid var(--ochre)', margin: '0 auto 12px', display: 'block' }} />
-          <h1 style={{ fontSize: 'clamp(22px,3.4vw,30px)' }}>Adare General Hospital Portal</h1>
-        </div>
-        <form onSubmit={submit} style={{ background: 'var(--surface)', borderRadius: 12, padding: '26px 24px', borderTop: '5px solid var(--red)' }}>
-          <h2 style={{ fontSize: 18, color: 'var(--navy)', marginBottom: 12 }}>Set a new administrator password</h2>
-          {state.error && <div className="alert error" role="alert">{state.error}</div>}
-          {state.success ? (
-            <>
-              <div className="alert success" role="status">Your password has been updated. You can now sign in.</div>
-              <button type="button" className="btn btn-primary" style={{ width: '100%' }}
-                onClick={() => navigate('/staff', { replace: true })}>Return to sign in</button>
-            </>
-          ) : !resetToken ? (
-            <>
-              <div className="alert error" role="alert">This reset link is invalid or expired. Request a new one from the sign-in page.</div>
-              <button type="button" className="btn btn-outline" style={{ width: '100%' }}
-                onClick={() => navigate('/staff', { replace: true })}>Back to sign in</button>
-            </>
-          ) : (
-            <>
-              <div className="field"><label htmlFor="reset-password">New password</label>
-                <input id="reset-password" required type="password" autoComplete="new-password" minLength={10} maxLength={200}
-                  value={password} onChange={e => setPassword(e.target.value)} /></div>
-              <div className="field"><label htmlFor="reset-password-confirm">Confirm new password</label>
-                <input id="reset-password-confirm" required type="password" autoComplete="new-password" minLength={10} maxLength={200}
-                  value={confirmation} onChange={e => setConfirmation(e.target.value)} /></div>
-              <button className="btn btn-primary" style={{ width: '100%' }} disabled={state.busy}>
-                {state.busy ? 'Updating…' : 'Update password'}
-              </button>
-            </>
-          )}
-        </form>
-      </div>
-    </div>
   );
 }
 
@@ -434,11 +275,15 @@ const ACTIONS = {
   IN_CONSULTATION: [['complete', 'Complete', 'btn-navy']],
 };
 
-function AppointmentsView({ toast }) {
+function AppointmentsView({ toast, yellowOnly = false, canVaccinate = false }) {
   const [rows, setRows] = useState(null);
   const [filters, setFilters] = useState({ status: '', date: '', q: '' });
   const [confirmBox, setConfirmBox] = useState(null); // {reference, action}
   const [receipt, setReceipt] = useState(null);
+  const [vaccination, setVaccination] = useState(null);
+  const [vaccineStock, setVaccineStock] = useState([]);
+  const [vaccinationForm, setVaccinationForm] = useState({ stock_receipt_id: '', unit_name: '', yellow_card_certificate_issued: 'yes' });
+  const [passportImage, setPassportImage] = useState(null);
   useEffect(() => {
     if (!receipt) return undefined;
     document.body.classList.add('printing-appointment-receipt');
@@ -447,8 +292,9 @@ function AppointmentsView({ toast }) {
   const load = useCallback(() => {
     const p = new URLSearchParams();
     Object.entries(filters).forEach(([k, v]) => v && p.set(k, v));
+    if (yellowOnly) p.set('yellow_fever', 'true');
     get(`/appointments?${p}`).then(d => setRows(d.appointments)).catch(e => toast(e.message));
-  }, [filters, toast]);
+  }, [filters, toast, yellowOnly]);
   useEffect(() => { const id = setTimeout(load, 250); return () => clearTimeout(id); }, [load]);
   useEffect(() => {
     const stop = connectEvents((ev) => { if (ev === 'appointment') load(); });
@@ -476,6 +322,50 @@ function AppointmentsView({ toast }) {
       load();
     } catch (e) { toast(e.message); }
   };
+  const beginVaccination = async (appointment) => {
+    try {
+      const data = await get('/appointments/vaccine-stock');
+      setVaccineStock(data.stock || []);
+      if (!data.stock?.length) {
+        toast('No non-expired vaccine doses are available in a pharmacy unit.');
+        return;
+      }
+      setVaccination(appointment);
+      setVaccinationForm({
+        stock_receipt_id: String(data.stock[0].stock_receipt_id),
+        unit_name: data.stock[0].unit_name,
+        yellow_card_certificate_issued: 'yes',
+      });
+    } catch (e) { toast(e.message); }
+  };
+  const recordVaccination = async (event) => {
+    event.preventDefault();
+    try {
+      await post(`/appointments/${vaccination.reference}/vaccination`, {
+        stock_receipt_id: Number(vaccinationForm.stock_receipt_id),
+        unit_name: vaccinationForm.unit_name,
+        yellow_card_certificate_issued: vaccinationForm.yellow_card_certificate_issued === 'yes',
+      });
+      toast(`${vaccination.reference}: vaccine recorded and stock deducted`);
+      setVaccination(null);
+      load();
+    } catch (e) { toast(e.message); }
+  };
+  const viewPassport = async (appointment) => {
+    try {
+      const response = await fetch(`/api/appointments/${appointment.reference}/passport`, {
+        headers: { Authorization: `Bearer ${auth.token}` },
+      });
+      const payload = response.ok ? null : await response.json();
+      if (!response.ok) throw new Error(payload?.error || 'Passport image could not be loaded.');
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      setPassportImage(current => {
+        if (current?.url) URL.revokeObjectURL(current.url);
+        return { reference: appointment.reference, url };
+      });
+    } catch (e) { toast(e.message); }
+  };
 
   return (
     <>
@@ -496,7 +386,7 @@ function AppointmentsView({ toast }) {
             {rows === null && <tr><td colSpan={7}><div className="skeleton" style={{ height: 60 }} /></td></tr>}
             {rows?.map(a => (
               <tr key={a.reference} style={a.is_emergency ? { background: 'rgba(200,37,44,.05)' } : undefined}>
-                <td className="mono">{a.reference}{a.is_emergency && <><br /><span className="tag red">URGENT</span></>}</td>
+                <td className="mono">{a.reference}{a.yellow_fever_vaccination && <><br /><span className="tag" style={{ background: 'rgba(201,138,40,.16)', color: 'var(--navy)' }}>YELLOW FEVER</span></>}{a.is_emergency && <><br /><span className="tag red">URGENT</span></>}</td>
                 <td><strong>{a.patient_name}</strong><br /><span className="muted mono" style={{ fontSize: 12 }}>{a.phone}</span></td>
                 <td>{a.department || '—'}{a.doctor && <><br /><span className="muted" style={{ fontSize: 13 }}>{a.doctor}</span></>}</td>
                 <td>{String(a.scheduled_date || a.preferred_date).slice(0, 10)}<br /><span className="muted" style={{ fontSize: 12 }}>{a.scheduled_time || a.preferred_time || ''}</span></td>
@@ -505,6 +395,15 @@ function AppointmentsView({ toast }) {
                   {(ACTIONS[a.status] || []).map(([act, label, cls]) => (
                     <button key={act} className={`btn btn-sm ${cls}`} onClick={() => run(a.reference, act)}>{label}</button>
                   ))}
+                  {a.yellow_fever_vaccination && a.passport_document_name && (
+                    <button className="btn btn-outline btn-sm" onClick={() => viewPassport(a)}>Passport image</button>
+                  )}
+                  {canVaccinate && a.yellow_fever_vaccination && ['CHECKED_IN', 'IN_CONSULTATION'].includes(a.status)
+                    && !a.vaccination_administered_at
+                    && <button className="btn btn-navy btn-sm" onClick={() => beginVaccination(a)}>Record vaccine</button>}
+                  {a.yellow_fever_vaccination && a.vaccination_administered_at && (
+                    <span className="status-pill st-COMPLETED">{a.yellow_card_certificate_issued ? 'Yellow card issued' : 'Vaccinated · card pending'}</span>
+                  )}
                 </div></td>
                 <td><button className="btn btn-outline btn-sm no-print" onClick={() => setReceipt(a)}>View / print</button></td>
               </tr>
@@ -557,6 +456,53 @@ function AppointmentsView({ toast }) {
             </p>
             <footer>Adare General Hospital · 046 221 1661 · Emergency services available 24/7</footer>
           </article>
+        </div>
+      )}
+      {vaccination && (
+        <div className="modal-back" role="presentation" onMouseDown={event => {
+          if (event.target === event.currentTarget) setVaccination(null);
+        }}>
+          <form className="modal" onSubmit={recordVaccination} aria-labelledby="vaccination-dialog-title">
+            <h3 id="vaccination-dialog-title">Record Yellow Fever vaccination</h3>
+            <p className="muted" style={{ marginBottom: 16 }}>{vaccination.reference} · {vaccination.patient_name}</p>
+            <div className="field"><label htmlFor="vaccination-stock-batch">Vaccine batch *</label>
+              <select id="vaccination-stock-batch" required value={vaccinationForm.stock_receipt_id}
+                onChange={event => {
+                  const [receiptId, unitName] = event.target.value.split('|');
+                  setVaccinationForm(current => ({ ...current, stock_receipt_id: receiptId, unit_name: unitName }));
+                }}>
+                {vaccineStock.map(batch => <option key={`${batch.stock_receipt_id}-${batch.unit_name}`} value={`${batch.stock_receipt_id}|${batch.unit_name}`}>
+                  {batch.vaccine_name} · {batch.batch_number} · {batch.unit_name} · {batch.available} doses
+                </option>)}
+              </select></div>
+            <div className="field"><label htmlFor="yellow-card-issued">Yellow card certificate issued? *</label>
+              <select id="yellow-card-issued" required value={vaccinationForm.yellow_card_certificate_issued}
+                onChange={event => setVaccinationForm(current => ({ ...current, yellow_card_certificate_issued: event.target.value }))}>
+                <option value="yes">Yes</option><option value="no">No — issue later</option>
+              </select></div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="btn btn-outline" onClick={() => setVaccination(null)}>Cancel</button>
+              <button className="btn btn-primary">Confirm vaccination and deduct one dose</button>
+            </div>
+          </form>
+        </div>
+      )}
+      {passportImage && (
+        <div className="modal-back" role="presentation" onMouseDown={event => {
+          if (event.target === event.currentTarget) {
+            URL.revokeObjectURL(passportImage.url);
+            setPassportImage(null);
+          }
+        }}>
+          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="passport-dialog-title">
+            <h3 id="passport-dialog-title">Passport image · {passportImage.reference}</h3>
+            <img src={passportImage.url} alt="Uploaded passport for Yellow Fever appointment"
+              style={{ display: 'block', maxWidth: '100%', maxHeight: '70vh', objectFit: 'contain', margin: '0 auto 16px' }} />
+            <button className="btn btn-outline" onClick={() => {
+              URL.revokeObjectURL(passportImage.url);
+              setPassportImage(null);
+            }}>Close passport image</button>
+          </div>
         </div>
       )}
     </>
@@ -645,6 +591,7 @@ function PaymentsView({ toast }) {
   const [rows, setRows] = useState(null);
   const [summary, setSummary] = useState(null);
   const [filters, setFilters] = useState({ status: '', method: '', q: '' });
+  const canViewDepositSlips = ['finance', 'hospital_admin', 'super_admin'].includes(auth.user?.role);
   const load = useCallback(() => {
     const p = new URLSearchParams();
     Object.entries(filters).forEach(([k, v]) => v && p.set(k, v));
@@ -658,6 +605,23 @@ function PaymentsView({ toast }) {
     if (note === null) return;
     try { await patch(`/payments/${reference}`, { status, note }); toast(`${reference} → ${status}`); load(); }
     catch (e) { toast(e.message); }
+  };
+  const viewDepositSlip = async (reference) => {
+    try {
+      const response = await fetch(`/api/payments/${encodeURIComponent(reference)}/receipt`, {
+        headers: { Authorization: `Bearer ${auth.token}` },
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error || `Could not retrieve the deposit slip (HTTP ${response.status}).`);
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const filename = /filename="?([^";]+)"?/i.exec(response.headers.get('Content-Disposition') || '')?.[1]
+        || `deposit-slip-${reference}`;
+      const link = document.createElement('a');
+      link.href = url; link.download = filename; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) { toast(e.message); }
   };
   return (
     <>
@@ -695,14 +659,18 @@ function PaymentsView({ toast }) {
           {rows === null && <tr><td colSpan={6}><div className="skeleton" style={{ height: 50 }} /></td></tr>}
           {rows?.map(p => (
             <tr key={p.reference}>
-              <td className="mono">{p.reference}<br /><span className="muted" style={{ fontSize: 11 }}>{p.provider_ref || ''}</span></td>
+              <td className="mono">{p.reference}<br /><span className="muted" style={{ fontSize: 11 }}>{p.provider_ref || ''}</span>
+                {p.procurement_reference && <><br /><span className="muted" style={{ fontSize: 11 }}>Tender: {p.procurement_reference}</span></>}</td>
               <td><strong>{p.payer_name}</strong><br /><span className="muted mono" style={{ fontSize: 12 }}>{p.phone}</span></td>
               <td><strong>{Number(p.amount).toFixed(2)}</strong> {p.currency}</td>
               <td>{p.method}</td>
               <td><span className={`status-pill st-${p.status}`}>{p.status}</span>{p.status_note && <p className="muted" style={{ fontSize: 12 }}>{p.status_note}</p>}</td>
               <td><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {canViewDepositSlips && p.procurement_id && p.method === 'bank_transfer' && (p.has_receipt
+                  ? <button className="btn btn-outline btn-sm" onClick={() => viewDepositSlip(p.reference)}>View deposit slip</button>
+                  : <span className="muted">Deposit slip required</span>)}
                 {p.status === 'PENDING' && <>
-                  <button className="btn btn-navy btn-sm" onClick={() => act(p.reference, 'SUCCESSFUL')}>Verify</button>
+                  <button className="btn btn-navy btn-sm" disabled={p.procurement_id && p.method === 'bank_transfer' && !p.has_receipt} onClick={() => act(p.reference, 'SUCCESSFUL')}>Verify</button>
                   <button className="btn btn-outline btn-sm" onClick={() => act(p.reference, 'FAILED')}>Fail</button>
                 </>}
                 {p.status === 'SUCCESSFUL' && <button className="btn btn-outline btn-sm" onClick={() => act(p.reference, 'REFUNDED')}>Refund</button>}
@@ -898,70 +866,58 @@ function LeadershipView({ toast }) {
 function UsersView({ toast }) {
   const [rows, setRows] = useState([]);
   const [form, setForm] = useState({ username: '', full_name: '', role: 'receptionist', password: '' });
-  const [editingId, setEditingId] = useState(null);
   const canCreateSuperAdmin = auth.user?.role === 'super_admin';
   const load = useCallback(() => get('/admin/users').then(d => setRows(d.users)).catch(e => toast(e.message)), [toast]);
   useEffect(() => { load(); }, [load]);
   const create = async (e) => {
     e.preventDefault();
-    try {
-      if (editingId === null) {
-        await post('/admin/users', form);
-        toast('User created');
-      } else {
-        await patch(`/admin/users/${editingId}`, { action: 'update', full_name: form.full_name, role: form.role });
-        toast('User updated');
-      }
-      setEditingId(null);
-      setForm({ username: '', full_name: '', role: 'receptionist', password: '' });
-      load();
-    }
+    try { await post('/admin/users', form); toast('User created'); setForm({ username: '', full_name: '', role: 'receptionist', password: '' }); load(); }
     catch (err) { toast(err.message); }
   };
   const act = async (u, action) => {
     if (action === 'disable' && !confirm(`Disable ${u.username}?`)) return;
-    if (action === 'delete' && !confirm(`Delete ${u.username}? This removes the account from staff lists but preserves audit history.`)) return;
     let body = { action };
     if (action === 'reset_password') {
       const pw = prompt('New temporary password (min 10 chars):');
       if (!pw) return;
       body.password = pw;
     }
-    try { await patch(`/admin/users/${u.id}`, body); toast(action === 'delete' ? 'User deleted' : 'User updated'); load(); }
+    try { await patch(`/admin/users/${u.id}`, body); toast('User updated'); load(); }
     catch (e) { toast(e.message); }
   };
-  const edit = user => {
-    setEditingId(user.id);
-    setForm({ username: user.username, full_name: user.full_name, role: user.role, password: '' });
-  };
-  const cancelEdit = () => {
-    setEditingId(null);
-    setForm({ username: '', full_name: '', role: 'receptionist', password: '' });
+  const setPermission = async (user, permission) => {
+    const body = {
+      yellow_fever_manager: Boolean(user.can_manage_yellow_fever),
+      nursing_daily_report: Boolean(user.can_submit_nursing_daily_report),
+    };
+    body[permission] = !body[permission];
+    try {
+      await patch(`/admin/users/${user.id}/permissions`, body);
+      toast('Staff permissions updated');
+      load();
+    } catch (e) { toast(e.message); }
   };
   return (
     <>
       <div className="panel">
-        <h3>{editingId === null ? 'Create staff user' : 'Edit staff user'}</h3>
+        <h3>Create staff user</h3>
         <form onSubmit={create} className="form-grid">
-          <div className="field"><label>Username *</label><input required pattern="[a-z0-9._-]{3,60}" value={form.username} disabled={editingId !== null} onChange={e => setForm(f => ({ ...f, username: e.target.value }))} /></div>
+          <div className="field"><label>Username *</label><input required pattern="[a-z0-9._-]{3,60}" value={form.username} onChange={e => setForm(f => ({ ...f, username: e.target.value }))} /></div>
           <div className="field"><label>Full name *</label><input required value={form.full_name} onChange={e => setForm(f => ({ ...f, full_name: e.target.value }))} /></div>
           <div className="field"><label>Role *</label>
             <select value={form.role} onChange={e => setForm(f => ({ ...f, role: e.target.value }))}>
               {['receptionist', 'doctor', 'nurse', 'pharmacy', 'laboratory', 'finance', 'content_manager', 'hr_admin', 'hospital_admin',
                 ...(canCreateSuperAdmin ? ['super_admin'] : [])].map(r => <option key={r}>{r}</option>)}
             </select></div>
-          {editingId === null && <div className="field"><label>Temp password * (min 10)</label><input type="password" autoComplete="new-password" required minLength={10} value={form.password} onChange={e => setForm(f => ({ ...f, password: e.target.value }))} /></div>}
-          {form.role === 'super_admin' && <p className="muted full">Only a super administrator can create or manage super administrator accounts.</p>}
-          <div className="full">
-            <button className="btn btn-primary btn-sm">{editingId === null ? 'Create user' : 'Save changes'}</button>
-            {editingId !== null && <button type="button" className="btn btn-outline btn-sm" style={{ marginInlineStart: 8 }} onClick={cancelEdit}>Cancel</button>}
-          </div>
+          <div className="field"><label>Temp password * (min 10)</label><input type="password" autoComplete="new-password" required minLength={10} value={form.password} onChange={e => setForm(f => ({ ...f, password: e.target.value }))} /></div>
+          {form.role === 'super_admin' && <p className="muted full">Super administrator accounts have full system access. A super administrator must create this account.</p>}
+          <div className="full"><button className="btn btn-primary btn-sm">Create user</button></div>
         </form>
       </div>
       <div className="panel">
         <h3>Staff accounts</h3>
         <div className="table-wrap"><table>
-          <thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Last login</th><th>Status</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Last login</th><th>Status</th><th>Actions / assigned access</th></tr></thead>
           <tbody>
             {rows.map(u => (
               <tr key={u.id}>
@@ -969,10 +925,18 @@ function UsersView({ toast }) {
                 <td className="muted">{u.last_login_at ? new Date(u.last_login_at).toLocaleString() : 'never'}</td>
                 <td><span className={`status-pill ${u.is_active ? 'st-CONFIRMED' : 'st-REJECTED'}`}>{u.is_active ? 'active' : 'disabled'}</span></td>
                 <td><div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {(canCreateSuperAdmin || u.role !== 'super_admin') && <button className="btn btn-outline btn-sm" onClick={() => edit(u)}>Edit</button>}
-                  <button className="btn btn-outline btn-sm" disabled={!canCreateSuperAdmin && u.role === 'super_admin'} onClick={() => act(u, 'reset_password')}>Reset pw</button>
-                  <button className="btn btn-outline btn-sm" disabled={u.id === auth.user?.id || (!canCreateSuperAdmin && u.role === 'super_admin')} onClick={() => act(u, u.is_active ? 'disable' : 'enable')}>{u.is_active ? 'Disable' : 'Enable'}</button>
-                  <button className="btn btn-outline btn-sm doctor-delete-button" disabled={u.id === auth.user?.id || (!canCreateSuperAdmin && u.role === 'super_admin')} onClick={() => act(u, 'delete')}>Delete</button>
+                  <button className="btn btn-outline btn-sm" onClick={() => act(u, 'reset_password')}>Reset pw</button>
+                  <button className="btn btn-outline btn-sm" onClick={() => act(u, u.is_active ? 'disable' : 'enable')}>{u.is_active ? 'Disable' : 'Enable'}</button>
+                  <button className={`btn btn-sm ${u.can_manage_yellow_fever ? 'btn-navy' : 'btn-outline'}`}
+                    aria-pressed={u.can_manage_yellow_fever}
+                    onClick={() => setPermission(u, 'yellow_fever_manager')}>
+                    {u.can_manage_yellow_fever ? 'Revoke Yellow Fever access' : 'Grant Yellow Fever access'}
+                  </button>
+                  <button className={`btn btn-sm ${u.can_submit_nursing_daily_report ? 'btn-navy' : 'btn-outline'}`}
+                    aria-pressed={u.can_submit_nursing_daily_report}
+                    onClick={() => setPermission(u, 'nursing_daily_report')}>
+                    {u.can_submit_nursing_daily_report ? 'Revoke nursing report access' : 'Grant nursing report access'}
+                  </button>
                 </div></td>
               </tr>
             ))}
@@ -1039,7 +1003,7 @@ function ProcurementView({ toast }) {
   return <>
     <form className="panel" onSubmit={upload}>
       <h3>Upload tender / procurement document</h3>
-      <p className="muted" style={{ marginBottom: 14 }}>Buyers must submit payment. Finance verifies it, then an administrator releases the file.</p>
+      <p className="muted" style={{ marginBottom: 14 }}>Finance verifies tender payments and bank deposit slips. A verified payment releases the document to that paid buyer.</p>
       <div className="form-grid"><div className="field"><label htmlFor="td-title">Title</label><input id="td-title" required value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} /></div><div className="field"><label htmlFor="td-price">Price (ETB, optional)</label><input id="td-price" type="number" min="0.01" step="0.01" value={form.price} onChange={e => setForm({ ...form, price: e.target.value })} /></div><div className="field"><label htmlFor="td-deadline">Deadline</label><input id="td-deadline" type="datetime-local" value={form.deadline} onChange={e => setForm({ ...form, deadline: e.target.value })} /></div><div className="field"><label htmlFor="td-file">Tender file</label><input id="td-file" required type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.zip" onChange={e => setForm({ ...form, document: e.target.files?.[0] || null })} /></div></div>
       <div className="field"><label htmlFor="td-description">Description</label><textarea id="td-description" rows="3" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} /></div>
       <button className="btn btn-primary">Upload and publish</button>
@@ -1078,7 +1042,10 @@ function DoctorImagesView({ toast }) {
     setCreating(true);
     setFormError('');
     try {
-      const payload = { ...form, department_id: form.department_id ? Number(form.department_id) : null };
+      const payload = {
+        ...form,
+        department_id: form.department_id ? Number(form.department_id) : null,
+      };
       const data = doctorId
         ? await patch(`/admin/doctors/${doctorId}`, payload)
         : await post('/admin/doctors', payload);
@@ -1135,7 +1102,7 @@ function DoctorImagesView({ toast }) {
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || 'Upload failed.');
       toast(`Photo uploaded for ${doctor.full_name}`); load();
-    } catch (error) { toast(error.message); }
+    } catch (e) { toast(e.message); }
   };
   return (
     <>
@@ -1146,7 +1113,7 @@ function DoctorImagesView({ toast }) {
           <form className="doctor-create-form" onSubmit={saveDoctor}>
             <h4>{editingDoctorId ? `Edit ${rows.find(doctor => doctor.id === editingDoctorId)?.full_name || 'doctor'}` : 'Add a doctor'}</h4>
             <p className="muted">Hospital administrators can add or edit a professional profile, then upload the portrait below.</p>
-            {departmentError && <div className="alert error" role="alert">Departments could not be loaded: {departmentError}</div>}
+            {departmentError && <div className="alert error" role="alert">{`Departments could not be loaded: ${departmentError}`}</div>}
             {formError && <div className="alert error" role="alert">{formError}</div>}
             <div className="doctor-create-grid">
               <div className="field">
@@ -1212,20 +1179,369 @@ function DoctorImagesView({ toast }) {
       </div>
       <div className="panel">
         <h3>Current doctor portraits</h3>
-        <div className="table-wrap"><table><thead><tr><th>Doctor</th><th>Current image</th><th>Upload</th><th>Profile actions</th></tr></thead><tbody>
-          {rows.map(doctor => (
-            <tr key={doctor.id}>
-              <td><strong>{doctor.full_name}</strong><br /><span className="muted">{doctor.title}</span></td>
-              <td>{doctor.photo_path ? <img src={doctor.photo_path} alt="" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: '50%' }} /> : <span className="muted">No photo</span>}</td>
-              <td><input type="file" accept="image/jpeg,image/png,image/webp" aria-label={`Upload photo for ${doctor.full_name}`} onChange={event => upload(doctor, event.target.files?.[0])} /></td>
-              <td>{canAddDoctor ? <div className="doctor-profile-actions">
-                <button type="button" className="btn btn-outline btn-sm" disabled={creating || deletingDoctorId !== null} onClick={() => editDoctor(doctor)}>Edit</button>
-                <button type="button" className="btn btn-outline btn-sm doctor-delete-button" disabled={deletingDoctorId !== null} onClick={() => deleteDoctor(doctor)}>{deletingDoctorId === doctor.id ? 'Removing…' : 'Delete'}</button>
-              </div> : <span className="muted">—</span>}</td>
-            </tr>
-          ))}
-          {!rows.length && <tr><td colSpan={4} className="muted">No active doctors found.</td></tr>}
-        </tbody></table></div>
+        <div className="table-wrap"><table><thead><tr><th>Doctor</th><th>Current image</th><th>Upload</th><th>Profile actions</th></tr></thead><tbody>{rows.map(doctor => <tr key={doctor.id}><td><strong>{doctor.full_name}</strong><br /><span className="muted">{doctor.title}</span></td><td>{doctor.photo_path ? <img src={doctor.photo_path} alt="" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: '50%' }} /> : <span className="muted">No photo</span>}</td><td><input type="file" accept="image/jpeg,image/png,image/webp" aria-label={`Upload photo for ${doctor.full_name}`} onChange={e => upload(doctor, e.target.files?.[0])} /></td><td>{canAddDoctor ? <div className="doctor-profile-actions"><button type="button" className="btn btn-outline btn-sm" disabled={creating || deletingDoctorId !== null} onClick={() => editDoctor(doctor)}>Edit</button><button type="button" className="btn btn-outline btn-sm doctor-delete-button" disabled={deletingDoctorId !== null} onClick={() => deleteDoctor(doctor)}>{deletingDoctorId === doctor.id ? 'Removing…' : 'Delete'}</button></div> : <span className="muted">—</span>}</td></tr>)}{!rows.length && <tr><td colSpan={4} className="muted">No active doctors found.</td></tr>}</tbody></table></div>
+      </div>
+    </>
+  );
+}
+
+function VaccineStockView({ toast }) {
+  const [stock, setStock] = useState([]);
+  const [transfers, setTransfers] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [transferForm, setTransferForm] = useState({ stock_receipt_id: '', unit_name: '', quantity: '', notes: '' });
+  const [form, setForm] = useState({
+    vaccine_name: '', batch_number: '', manufacturer: '', quantity: '',
+    expiry_date: '', received_on: new Date().toISOString().slice(0, 10), notes: '',
+  });
+  const load = useCallback(async () => {
+    try {
+      const [data, transferData] = await Promise.all([
+        get('/admin/vaccine-stock'),
+        get('/admin/vaccine-stock/transfers'),
+      ]);
+      setStock(data.stock || []);
+      setTransfers(transferData.transfers || []);
+    } catch (e) {
+      setError(e.message);
+    }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await post('/admin/vaccine-stock', { ...form, quantity: Number(form.quantity) });
+      setForm({
+        vaccine_name: '', batch_number: '', manufacturer: '', quantity: '',
+        expiry_date: '', received_on: new Date().toISOString().slice(0, 10), notes: '',
+      });
+      toast('Vaccine stock received');
+      await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const transferStock = async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await post('/admin/vaccine-stock/transfers', {
+        ...transferForm,
+        stock_receipt_id: Number(transferForm.stock_receipt_id),
+        quantity: Number(transferForm.quantity),
+      });
+      setTransferForm({ stock_receipt_id: '', unit_name: '', quantity: '', notes: '' });
+      toast('Vaccine stock issued to pharmacy unit');
+      await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const availableBatches = stock.filter(batch => Number(batch.central_on_hand) > 0
+    && String(batch.expiry_date).slice(0, 10) >= new Date().toISOString().slice(0, 10));
+
+  return (
+    <>
+      {error && <div className="alert error" role="alert">{error}</div>}
+      <form className="panel" onSubmit={submit}>
+        <h3>Receive vaccine stock</h3>
+        <p className="muted" style={{ marginBottom: 16 }}>Record vaccine deliveries by product and batch. Stock entries are included in the separate vaccine stock report.</p>
+        <div className="form-grid">
+          <div className="field"><label htmlFor="vaccine-name">Vaccine name *</label>
+            <input id="vaccine-name" required maxLength={150} value={form.vaccine_name} onChange={e => setForm(f => ({ ...f, vaccine_name: e.target.value }))} /></div>
+          <div className="field"><label htmlFor="vaccine-batch">Batch / lot number *</label>
+            <input id="vaccine-batch" required maxLength={80} value={form.batch_number} onChange={e => setForm(f => ({ ...f, batch_number: e.target.value }))} /></div>
+          <div className="field"><label htmlFor="vaccine-manufacturer">Manufacturer</label>
+            <input id="vaccine-manufacturer" maxLength={150} value={form.manufacturer} onChange={e => setForm(f => ({ ...f, manufacturer: e.target.value }))} /></div>
+          <div className="field"><label htmlFor="vaccine-quantity">Quantity received *</label>
+            <input id="vaccine-quantity" required type="number" min="1" max="1000000" step="1" value={form.quantity} onChange={e => setForm(f => ({ ...f, quantity: e.target.value }))} /></div>
+          <div className="field"><label htmlFor="vaccine-expiry">Expiry date *</label>
+            <input id="vaccine-expiry" required type="date" min={form.received_on} value={form.expiry_date} onChange={e => setForm(f => ({ ...f, expiry_date: e.target.value }))} /></div>
+          <div className="field"><label htmlFor="vaccine-received">Received date *</label>
+            <input id="vaccine-received" required type="date" max={new Date().toISOString().slice(0, 10)} value={form.received_on} onChange={e => setForm(f => ({ ...f, received_on: e.target.value }))} /></div>
+          <div className="field full"><label htmlFor="vaccine-notes">Notes</label>
+            <textarea id="vaccine-notes" rows="2" maxLength={500} value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} /></div>
+        </div>
+        <button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Add vaccine stock'}</button>
+      </form>
+
+      <form className="panel" onSubmit={transferStock} style={{ marginTop: 18 }}>
+        <h3>Issue doses to pharmacy unit</h3>
+        <p className="muted" style={{ marginBottom: 16 }}>Transfers reduce central store balance and add the doses to the selected unit.</p>
+        <div className="form-grid">
+          <div className="field"><label htmlFor="transfer-batch">Vaccine batch *</label>
+            <select id="transfer-batch" required value={transferForm.stock_receipt_id}
+              onChange={e => setTransferForm(f => ({ ...f, stock_receipt_id: e.target.value }))}>
+              <option value="">Select available batch…</option>
+              {availableBatches.map(batch => <option key={batch.id} value={batch.id}>
+                {batch.vaccine_name} · {batch.batch_number} · {Number(batch.central_on_hand)} at central store
+              </option>)}
+            </select></div>
+          <div className="field"><label htmlFor="transfer-unit">Pharmacy unit *</label>
+            <input id="transfer-unit" required minLength={2} maxLength={150} value={transferForm.unit_name}
+              onChange={e => setTransferForm(f => ({ ...f, unit_name: e.target.value }))} placeholder="e.g. OPD Vaccination Unit" /></div>
+          <div className="field"><label htmlFor="transfer-quantity">Quantity issued *</label>
+            <input id="transfer-quantity" required type="number" min="1" step="1" value={transferForm.quantity}
+              onChange={e => setTransferForm(f => ({ ...f, quantity: e.target.value }))} /></div>
+          <div className="field"><label htmlFor="transfer-notes">Notes</label>
+            <input id="transfer-notes" maxLength={500} value={transferForm.notes}
+              onChange={e => setTransferForm(f => ({ ...f, notes: e.target.value }))} /></div>
+        </div>
+        <button className="btn btn-primary" disabled={busy || !availableBatches.length}>{busy ? 'Saving…' : 'Issue to unit'}</button>
+      </form>
+
+      <div className="panel" style={{ marginTop: 18 }}>
+        <h3>Central pharmacy store batches</h3>
+        <div className="table-wrap" style={{ marginTop: 12 }}>
+          <table><thead><tr><th>Vaccine</th><th>Batch</th><th>Manufacturer</th><th>Received</th><th>Central on hand</th><th>Expires</th></tr></thead>
+            <tbody>{stock.map(row => <tr key={row.id}><td>{row.vaccine_name}</td><td className="mono">{row.batch_number}</td><td>{row.manufacturer || '—'}</td><td>{Number(row.quantity).toLocaleString()}</td><td>{Number(row.central_on_hand).toLocaleString()}</td><td>{String(row.expiry_date).slice(0, 10)}</td></tr>)}
+              {!stock.length && <tr><td colSpan="6" className="muted">{error ? 'Unable to load vaccine stock.' : 'No vaccine stock has been recorded yet.'}</td></tr>}</tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="panel" style={{ marginTop: 18 }}>
+        <h3>Pharmacy unit issue history</h3>
+        <div className="table-wrap" style={{ marginTop: 12 }}>
+          <table><thead><tr><th>Date</th><th>Vaccine</th><th>Batch</th><th>Unit</th><th>Issued</th><th>Issued by</th></tr></thead>
+            <tbody>{transfers.map(transfer => <tr key={transfer.id}><td>{new Date(transfer.created_at).toLocaleDateString()}</td><td>{transfer.vaccine_name}</td><td className="mono">{transfer.batch_number}</td><td>{transfer.unit_name}</td><td>{Number(transfer.quantity).toLocaleString()}</td><td>{transfer.issued_by_name || '—'}</td></tr>)}
+              {!transfers.length && <tr><td colSpan="6" className="muted">No pharmacy-unit transfers recorded.</td></tr>}</tbody>
+          </table>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function VaccineStockReportView({ toast }) {
+  const [report, setReport] = useState(null);
+  const [error, setError] = useState('');
+  const load = useCallback(async () => {
+    setError('');
+    try {
+      setReport(await get('/admin/reports/vaccine-stock'));
+    } catch (e) {
+      setError(e.message);
+      toast(e.message);
+    }
+  }, [toast]);
+  useEffect(() => { load(); }, [load]);
+
+  const downloadCsv = () => {
+    if (!report) return;
+    const rows = [
+      ['Vaccine stock report', `Generated ${new Date(report.generated_at).toLocaleString()}`],
+      [],
+      ['Stock summary'],
+      ['Vaccine', 'Received', 'Central on hand', 'Issued to units', 'Administered', 'Wasted', 'Batches', 'Expired', 'Expiring in 90 days'],
+      ...report.summary.map(row => [row.vaccine_name, row.total_received, row.central_on_hand, row.total_issued_to_units,
+        row.doses_administered, row.doses_wasted, row.batch_count, row.expired_batches, row.expiring_batches]),
+      [],
+      ['Stock by unit'],
+      ['Unit', 'Vaccine', 'Issued', 'On hand', 'Administered', 'Wasted'],
+      ...report.by_unit.map(row => [row.unit_name, row.vaccine_name, row.issued, row.on_hand, row.doses_administered, row.doses_wasted]),
+      [],
+      ['Batch details'],
+      ['Vaccine', 'Batch', 'Manufacturer', 'Received quantity', 'Central on hand', 'Issued to units', 'Administered', 'Wasted', 'Received', 'Expiry', 'Status'],
+      ...report.batches.map(row => [row.vaccine_name, row.batch_number, row.manufacturer || '', row.total_received,
+        row.central_on_hand, row.total_issued_to_units, row.doses_administered, row.doses_wasted,
+        String(row.received_on).slice(0, 10), String(row.expiry_date).slice(0, 10), row.status]),
+    ];
+    const csv = rows.map(row => row.map(value => {
+      const text = String(value ?? '');
+      const safe = /^[\s]*[=+\-@]/.test(text) ? `'${text}` : text;
+      return `"${safe.replaceAll('"', '""')}"`;
+    }).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `adare-vaccine-stock-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  return (
+    <div className="panel report-panel">
+      <div className="report-toolbar no-print">
+        <div><h3>Vaccine stock report</h3><p className="muted">Central store and pharmacy-unit balances, vaccine doses used or wasted, and batch expiry alerts.</p></div>
+        <div className="report-actions">
+          <button className="btn btn-outline btn-sm" disabled={!report} onClick={downloadCsv}>Download CSV</button>
+          <button className="btn btn-outline btn-sm" disabled={!report} onClick={() => window.print()}>Print / Save PDF</button>
+          <button className="btn btn-primary btn-sm" onClick={load}>Refresh</button>
+        </div>
+      </div>
+      {error && <div className="alert error no-print" role="alert">{error}</div>}
+      {report && (
+        <div className="report-print-area">
+          <p className="muted">Report generated: {new Date(report.generated_at).toLocaleString()}</p>
+          <h4 style={{ margin: '18px 0 8px' }}>Stock by vaccine</h4>
+          <div className="table-wrap"><table><thead><tr><th>Vaccine</th><th>Received</th><th>Central on hand</th><th>Issued to units</th><th>Administered</th><th>Wasted</th><th>Batches</th><th>Expired</th><th>Expiring in 90 days</th></tr></thead>
+            <tbody>{report.summary.map(row => <tr key={row.vaccine_name}><td>{row.vaccine_name}</td><td>{Number(row.total_received).toLocaleString()}</td><td>{Number(row.central_on_hand).toLocaleString()}</td><td>{Number(row.total_issued_to_units).toLocaleString()}</td><td>{Number(row.doses_administered).toLocaleString()}</td><td>{Number(row.doses_wasted).toLocaleString()}</td><td>{row.batch_count}</td><td>{row.expired_batches}</td><td>{row.expiring_batches}</td></tr>)}
+              {!report.summary.length && <tr><td colSpan="9" className="muted">No vaccine stock has been recorded.</td></tr>}</tbody>
+          </table></div>
+          <h4 style={{ margin: '22px 0 8px' }}>Stock by pharmacy unit</h4>
+          <div className="table-wrap"><table><thead><tr><th>Unit</th><th>Vaccine</th><th>Issued</th><th>On hand</th><th>Administered</th><th>Wasted</th></tr></thead>
+            <tbody>{report.by_unit.map((row, index) => <tr key={`${row.unit_name}-${row.vaccine_name}-${index}`}><td>{row.unit_name}</td><td>{row.vaccine_name}</td><td>{Number(row.issued).toLocaleString()}</td><td>{Number(row.on_hand).toLocaleString()}</td><td>{Number(row.doses_administered).toLocaleString()}</td><td>{Number(row.doses_wasted).toLocaleString()}</td></tr>)}
+              {!report.by_unit.length && <tr><td colSpan="6" className="muted">No vaccines have been issued to units.</td></tr>}</tbody>
+          </table></div>
+          <h4 style={{ margin: '22px 0 8px' }}>Batch details</h4>
+          <div className="table-wrap"><table><thead><tr><th>Vaccine</th><th>Batch</th><th>Manufacturer</th><th>Received</th><th>Central on hand</th><th>Issued</th><th>Administered</th><th>Wasted</th><th>Expires</th><th>Status</th></tr></thead>
+            <tbody>{report.batches.map(row => <tr key={row.stock_receipt_id}><td>{row.vaccine_name}</td><td className="mono">{row.batch_number}</td><td>{row.manufacturer || '—'}</td><td>{Number(row.total_received).toLocaleString()}</td><td>{Number(row.central_on_hand).toLocaleString()}</td><td>{Number(row.total_issued_to_units).toLocaleString()}</td><td>{Number(row.doses_administered).toLocaleString()}</td><td>{Number(row.doses_wasted).toLocaleString()}</td><td>{String(row.expiry_date).slice(0, 10)}</td><td><span className={`status-pill st-${row.status === 'IN_STOCK' ? 'CONFIRMED' : row.status === 'EXPIRING' ? 'PENDING' : 'REJECTED'}`}>{row.status.replace('_', ' ')}</span></td></tr>)}
+              {!report.batches.length && <tr><td colSpan="10" className="muted">No vaccine batches to report.</td></tr>}</tbody>
+          </table></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function NursingDailyReportView({ toast }) {
+  const [reportDate, setReportDate] = useState(new Date().toISOString().slice(0, 10));
+  const [reports, setReports] = useState([]);
+  const [stock, setStock] = useState([]);
+  const [units, setUnits] = useState([]);
+  const [dhis2Ready, setDhis2Ready] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [form, setForm] = useState({
+    unit_name: '', vaccination_activity: '', adverse_events: '',
+    doses_wasted: '0', waste_stock_receipt_id: '', notes: '',
+  });
+  const load = useCallback(async () => {
+    setError('');
+    try {
+      const [daily, integration] = await Promise.all([
+        get(`/admin/nursing/daily-reports?date=${encodeURIComponent(reportDate)}`),
+        get('/admin/nursing/dhis2-status'),
+      ]);
+      setReports(daily.reports || []);
+      setStock(daily.stock || []);
+      setUnits(daily.units || []);
+      setDhis2Ready(integration.configured);
+      setForm(current => ({
+        ...current,
+        unit_name: daily.units?.some(unit => unit.unit_name === current.unit_name)
+          ? current.unit_name
+          : daily.units?.[0]?.unit_name || '',
+      }));
+    } catch (e) {
+      setError(e.message);
+    }
+  }, [reportDate]);
+  useEffect(() => { load(); }, [load]);
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await post('/admin/nursing/daily-reports', {
+        ...form,
+        report_date: reportDate,
+        vaccination_activity: form.vaccination_activity === 'yes',
+        adverse_events: form.adverse_events === 'yes',
+        doses_wasted: Number(form.doses_wasted),
+        waste_stock_receipt_id: form.doses_wasted ? Number(form.waste_stock_receipt_id) || null : null,
+      });
+      toast('Nursing daily report submitted');
+      setForm(current => ({ ...current, vaccination_activity: '', adverse_events: '', doses_wasted: '0', waste_stock_receipt_id: '', notes: '' }));
+      await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const submitToDhis2 = async (report) => {
+    setBusy(true);
+    setError('');
+    try {
+      await post(`/admin/nursing/daily-reports/${report.id}/dhis2`, {});
+      toast('Daily report submitted to DHIS2');
+      await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const existingUnitReport = reports.find(report => report.unit_name === form.unit_name);
+  const wasteOptions = stock.filter(batch => batch.unit_name === form.unit_name);
+  const setYesNo = (field) => (event) => setForm(current => ({ ...current, [field]: event.target.value }));
+
+  return (
+    <>
+      <div className="panel">
+        <div className="report-toolbar">
+          <div><h3>Nursing daily Yellow Fever report</h3><p className="muted">Submit a Yes/No daily activity report. Vaccine wastage is deducted from the selected pharmacy-unit batch.</p></div>
+          <label className="field" htmlFor="nursing-report-date">Report date
+            <input id="nursing-report-date" type="date" max={new Date().toISOString().slice(0, 10)} value={reportDate} onChange={event => setReportDate(event.target.value)} />
+          </label>
+        </div>
+        <p className={dhis2Ready ? 'alert success' : 'alert info'} role="status">
+          {dhis2Ready
+            ? 'DHIS2 connection is configured. You can submit saved reports after recording them here.'
+            : 'Reports are saved locally. Live DHIS2 submission is disabled until administrators configure the authorized account and required dataset/data-element UIDs.'}
+        </p>
+        {error && <div className="alert error" role="alert">{error}</div>}
+        {existingUnitReport && (
+          <div className="alert info" role="status">A report for {existingUnitReport.unit_name} has already been submitted for {reportDate} by {existingUnitReport.submitted_by_name}. Select another unit to report.</div>
+        )}
+        <form onSubmit={submit}>
+            <div className="form-grid">
+              <div className="field"><label htmlFor="nursing-report-unit">Pharmacy / vaccination unit *</label>
+                <select id="nursing-report-unit" required value={form.unit_name}
+                  onChange={event => setForm(current => ({ ...current, unit_name: event.target.value, waste_stock_receipt_id: '' }))}>
+                  <option value="">Select a unit…</option>
+                  {units.map(unit => <option key={unit.unit_name} value={unit.unit_name}>{unit.unit_name}</option>)}
+                </select>
+              </div>
+              <fieldset className="field report-yes-no"><legend>Yellow Fever vaccination activity today? *</legend>
+                <label><input type="radio" name="vaccination-activity" value="yes" required checked={form.vaccination_activity === 'yes'} onChange={setYesNo('vaccination_activity')} /> Yes</label>
+                <label><input type="radio" name="vaccination-activity" value="no" required checked={form.vaccination_activity === 'no'} onChange={setYesNo('vaccination_activity')} /> No</label>
+              </fieldset>
+              <fieldset className="field report-yes-no"><legend>Any adverse events reported? *</legend>
+                <label><input type="radio" name="adverse-events" value="yes" required checked={form.adverse_events === 'yes'} onChange={setYesNo('adverse_events')} /> Yes</label>
+                <label><input type="radio" name="adverse-events" value="no" required checked={form.adverse_events === 'no'} onChange={setYesNo('adverse_events')} /> No</label>
+              </fieldset>
+              <div className="field"><label htmlFor="nursing-wasted-doses">Doses wasted</label>
+                <input id="nursing-wasted-doses" type="number" min="0" max="10000" step="1" value={form.doses_wasted}
+                  onChange={event => setForm(current => ({ ...current, doses_wasted: event.target.value, waste_stock_receipt_id: event.target.value ? current.waste_stock_receipt_id : '' }))} /></div>
+              {Number(form.doses_wasted) > 0 && (
+                <div className="field"><label htmlFor="nursing-waste-batch">Wasted vaccine batch *</label>
+                  <select id="nursing-waste-batch" required value={form.waste_stock_receipt_id}
+                    onChange={event => setForm(current => ({ ...current, waste_stock_receipt_id: event.target.value }))}>
+                    <option value="">Select unit batch…</option>
+                    {wasteOptions.map(batch => <option key={batch.stock_receipt_id} value={batch.stock_receipt_id}>
+                      {batch.vaccine_name} · {batch.batch_number} · {batch.available} doses
+                    </option>)}
+                  </select></div>
+              )}
+              <div className="field full"><label htmlFor="nursing-report-notes">Notes</label>
+                <textarea id="nursing-report-notes" rows="3" maxLength={1000} value={form.notes}
+                  onChange={event => setForm(current => ({ ...current, notes: event.target.value }))} /></div>
+            </div>
+          <button className="btn btn-primary" disabled={busy || Boolean(existingUnitReport)}>{busy ? 'Saving…' : 'Submit daily report'}</button>
+        </form>
+      </div>
+      <div className="panel" style={{ marginTop: 18 }}>
+        <h3>Daily reports · {reportDate}</h3>
+        <div className="table-wrap" style={{ marginTop: 12 }}>
+          <table><thead><tr><th>Unit</th><th>Vaccination activity</th><th>Adverse events</th><th>Doses administered</th><th>Doses wasted</th><th>Submitted by</th><th>DHIS2</th><th>Action</th></tr></thead>
+            <tbody>{reports.map(report => <tr key={report.id}><td>{report.unit_name}</td><td>{report.vaccination_activity ? 'Yes' : 'No'}</td><td>{report.adverse_events ? 'Yes' : 'No'}</td><td>{Number(report.doses_administered).toLocaleString()}</td><td>{Number(report.doses_wasted).toLocaleString()}{report.batch_number ? ` · ${report.batch_number}` : ''}</td><td>{report.submitted_by_name}</td><td>{report.dhis2_status === 'SUBMITTED' ? 'Submitted' : 'Not submitted'}</td>
+              <td><button className="btn btn-outline btn-sm" disabled={!dhis2Ready || busy || report.dhis2_status === 'SUBMITTED'} onClick={() => submitToDhis2(report)}>{report.dhis2_status === 'SUBMITTED' ? 'Sent' : 'Submit to DHIS2'}</button></td></tr>)}
+              {!reports.length && <tr><td colSpan="8" className="muted">No nursing reports for this date yet.</td></tr>}</tbody>
+          </table>
+        </div>
       </div>
     </>
   );
@@ -1355,8 +1671,8 @@ function SettingsView({ toast }) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    get('/settings').then(data => {
-      const settings = data.settings || {};
+    get('/admin/settings').then(data => {
+      const settings = Object.fromEntries((data.settings || []).map(({ key, value }) => [key, value]));
       setHeartbeat(settings.site_heartbeat === 'true');
       setImpactStats(Object.fromEntries(impactStatFields.map(({ key }) => [key, settings[key] ?? ''])));
     }).catch(err => setError(err.message));
@@ -1379,7 +1695,7 @@ function SettingsView({ toast }) {
     }
   };
 
-  const saveImpactStat = async field => {
+  const saveImpactStat = async (field) => {
     if (!impactStats || savingStat) return;
     const value = String(impactStats[field.key] ?? '').trim();
     const valid = field.type === 'number'
@@ -1458,14 +1774,15 @@ function SettingsView({ toast }) {
 
 /* -------------------- Shell -------------------- */
 export default function Staff() {
-  const location = useLocation();
-  const isResetPage = location.pathname === '/staff/reset-password';
-  const resetToken = isResetPage ? new URLSearchParams(location.hash.slice(1)).get('token') || '' : '';
   const [ready, setReady] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
   const [view, setView] = useState('dashboard');
   const [sideOpen, setSideOpen] = useState(false);
   const [toasts, setToasts] = useState([]);
+  const [staffPermissions, setStaffPermissions] = useState({
+    can_manage_yellow_fever: false,
+    can_submit_nursing_daily_report: false,
+  });
   const [notif, setNotif] = useState({ list: [], unread: 0, open: false });
   const idRef = useRef(0);
 
@@ -1477,15 +1794,9 @@ export default function Staff() {
 
   useEffect(() => {
     document.title = 'HMS Staff — Adare General Hospital';
-    if (isResetPage) {
-      setReady(true);
-      return;
-    }
-    tryRefresh().then(() => {
-      setSignedIn(!!auth.user && auth.user.role !== 'patient');
-      setReady(true);
-    });
-  }, [isResetPage]);
+    setSignedIn(!!auth.user && auth.user.role !== 'patient');
+    setReady(true);
+  }, []);
 
   const loadNotif = useCallback(() => {
     get('/admin/notifications').then(d => setNotif(n => ({ ...n, list: d.notifications, unread: d.unread_count }))).catch(() => {});
@@ -1499,20 +1810,38 @@ export default function Staff() {
     const poll = setInterval(loadNotif, 30000); // fallback alongside SSE
     return () => { stop && stop(); clearInterval(poll); };
   }, [signedIn, loadNotif, toast]);
+  useEffect(() => {
+    if (!signedIn) {
+      setStaffPermissions({ can_manage_yellow_fever: false, can_submit_nursing_daily_report: false });
+      return;
+    }
+    get('/admin/my-permissions')
+      .then(setStaffPermissions)
+      .catch(error => toast(`Could not load staff permissions: ${error.message}`));
+  }, [signedIn, toast]);
 
   if (!ready) return <div style={{ display: 'grid', placeItems: 'center', minHeight: '100vh' }} className="muted">Loading…</div>;
-  if (isResetPage) return <ResetPassword token={resetToken} />;
-  if (!signedIn) return <Login onDone={() => setSignedIn(true)} />;
+  if (!signedIn || !auth.user || auth.user.role === 'patient') return <Login onDone={() => setSignedIn(true)} />;
 
   const role = auth.user.role;
-  const items = NAV.filter(([, , roles]) => canSee(role, roles));
+  const items = NAV.filter(([key, , roles]) => {
+    if (key === 'yellow-fever-appointments') return staffPermissions.can_manage_yellow_fever;
+    if (key === 'nursing-daily-report') return staffPermissions.can_submit_nursing_daily_report;
+    return canSee(role, roles);
+  });
+  const canVaccinate = ['nurse', 'super_admin', 'hospital_admin'].includes(role)
+    || staffPermissions.can_submit_nursing_daily_report;
   const signOut = async () => { try { await post('/auth/logout', {}); } catch {} auth.clear(); setSignedIn(false); };
 
   const views = {
-    dashboard: <DashboardView go={setView} toast={toast} />, appointments: <AppointmentsView toast={toast} />,
+    dashboard: <DashboardView go={setView} toast={toast} />,
+    appointments: <AppointmentsView toast={toast} canVaccinate={canVaccinate} />,
+    'yellow-fever-appointments': <AppointmentsView toast={toast} yellowOnly canVaccinate={canVaccinate} />,
+    'nursing-daily-report': <NursingDailyReportView toast={toast} />,
     patients: <PatientsView toast={toast} />, payments: <PaymentsView toast={toast} />,
+    'vaccine-stock': <VaccineStockView toast={toast} />,
+    'vaccine-stock-report': <VaccineStockReportView toast={toast} />,
     news: <NewsView toast={toast} />, messages: <MessagesView toast={toast} />,
-    research: <ResearchDocumentsView toast={toast} />,
     leadership: <LeadershipView toast={toast} />,
     procurement: <ProcurementView toast={toast} />,
     credentials: <HRCredentialsView />,

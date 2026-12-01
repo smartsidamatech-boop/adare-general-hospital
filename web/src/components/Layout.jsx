@@ -121,9 +121,10 @@ export default function Layout() {
             <NavLink to="/departments">{tr('departments')}</NavLink>
             <NavLink to="/doctors">{tr('doctors')}</NavLink>
             <NavLink to="/news">{tr('news')}</NavLink>
-            <NavLink to="/research">Research &amp; Documents</NavLink>
+            <NavLink to="/procurement">Tenders</NavLink>
             <NavLink to="/contact">{tr('contact')}</NavLink>
             <NavLink to="/portal">{tr('portal')}</NavLink>
+            <NavLink to="/staff">Admin login</NavLink>
           </nav>
           <Link to="/appointments" className="btn btn-primary btn-sm" style={{ whiteSpace: 'nowrap' }}>{tr('bookAppointment')}</Link>
           <button className="nav-toggle" aria-label="Open menu" aria-expanded={navOpen} onClick={() => setNavOpen(o => !o)}>☰</button>
@@ -148,11 +149,8 @@ export default function Layout() {
                 <span><span className="t1" style={{ color: '#fff' }}>Adare General Hospital</span><br />
                   <span className="t2" style={{ color: '#8FA5B8' }}>Since 1954 E.C.</span></span>
               </div>
-              <p style={{ fontSize: 14 }}>Hawassa City, Sidama Regional State, Ethiopia
-                {(settings.phone_main || settings.working_hours) && <>
-                  <br />{settings.phone_main}{settings.phone_main && settings.working_hours ? ' · ' : ''}{settings.working_hours}
-                </>}
-              </p>
+              <p style={{ fontSize: 14 }}>Hawassa City, Sidama Regional State, Ethiopia<br />
+                {settings.phone_main} · {settings.working_hours}</p>
             </div>
             <div>
               <h4>{tr('services')}</h4>
@@ -167,15 +165,15 @@ export default function Layout() {
               <Link to="/portal">{tr('portal')}</Link>
               <Link to="/health-education">{tr('healthEducation')}</Link>
               <Link to="/news">{tr('news')}</Link>
-              <Link to="/research">Research &amp; Documents</Link>
             </div>
             <div>
               <h4>Hospital</h4>
               <Link to="/about">{tr('about')}</Link>
+              <Link to="/procurement">Tenders &amp; Procurement</Link>
               <Link to="/contact">{tr('contact')}</Link>
               <Link to="/privacy">Privacy Policy</Link>
               <Link to="/terms">Terms of Service</Link>
-              <a href="/staff">Staff sign-in</a>
+              <Link to="/staff">Admin &amp; staff login</Link>
             </div>
           </div>
           <div className="base">

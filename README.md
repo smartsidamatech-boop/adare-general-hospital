@@ -5,17 +5,17 @@ Full-stack hospital management and patient-service platform for
 
 ```
 adare-platform/
-├── web/                    React 18 + Vite SPA (public site, portal, staff app)
+├── web/                    React 19 + Vite SPA (public site, portal, staff app)
 │   ├── src/pages/          Home, Services, Doctors, Departments, About, News,
 │   │                       Appointment, Contact, Emergency, HealthEducation,
 │   │                       Portal (patient), Staff (receptionist/finance/admin/CMS)
 │   ├── src/components/     Layout (header/nav/footer/search/theme/language)
 │   └── src/lib/            api.js (client + token refresh + SSE), i18n.js (6 languages)
-├── server/                 Node 20 + Express REST API
+├── server/                 Node 22+ + Express REST API
 │   ├── src/routes/         auth, public, appointments, patients, payments, admin
 │   ├── src/                config, db (pg pool + tx + reference counters),
 │   │                       auth (JWT/refresh/RBAC/lockout/audit), notify (SSE + providers)
-│   ├── db/                 001_schema.sql (24 tables), 002_seed.sql (reference data)
+│   ├── db/                 Numbered PostgreSQL schema, seed, and feature migrations
 │   ├── scripts/            seed-dev.js (dev accounts), create-admin.js (production)
 │   ├── docs/openapi.json   Swagger/OpenAPI 3 documentation
 │   └── .env.example        environment template (never commit real secrets)
@@ -47,7 +47,10 @@ cd web && npm install && npx vite
 The root npm workspace builds the React app and starts the API as one service.
 Run `npm ci`, `npm run build`, then `npm start`. For managed PostgreSQL databases
 that assign an isolated schema, set `DATABASE_SCHEMA` to that existing schema;
-the API and migrations use it as their PostgreSQL search path.
+the API and migrations use it as their PostgreSQL search path. Production also
+requires a dedicated 64-character hexadecimal `PASSPORT_ENCRYPTION_KEY`. Keep
+that key stable and backed up; losing it prevents decrypting stored passport
+images.
 
 ## Production (Docker)
 
@@ -70,9 +73,9 @@ accounts are not reset by the seed script.
 | Endpoint | Purpose |
 |---|---|
 | `POST /api/auth/login` · `/register` · `/refresh` · `/logout` | JWT auth, rotating refresh cookie |
-| `POST /api/auth/password-reset/request` · `/confirm` | Single-use, 15-minute administrator reset link by email |
 | `GET /api/services` · `/doctors` · `/departments` · `/leaders` · `/news` · `/health-articles` · `/search` · `/settings` | Public content (database-driven) |
 | `POST /api/appointments` → `AGH-APT-…` | Real booking; `GET /status`, staff `GET`/`PATCH` workflow |
+| `/api/admin/vaccine-stock/*` · `/api/admin/nursing/daily-reports` | Vaccine inventory, transfers, and nursing reports |
 | `GET/PATCH /api/patients/me` | Patient portal |
 | `POST /api/payments` → `AGH-PAY-…` | Payment submission; finance verify/refund; CSV export |
 | `GET /api/admin/dashboard` · `/users` · `/news` · `/audit` · `/reports/*` · `/settings` | Staff dashboards + CMS |
@@ -94,7 +97,7 @@ manual finance verification only — nothing is ever fake-confirmed.
 - bcrypt password hashing (cost 11) + automatic rehash path
 - JWT access (15 min) + rotating refresh tokens (HTTP-only, SameSite, path-scoped cookie)
 - Account lockout: 5 failures → 15 min lock; per-route rate limiting
-- Administrator password recovery uses a one-time hashed token, rate limits, and a generic request response
+- Passport images are encrypted with AES-256-GCM before being stored in PostgreSQL
 - RBAC enforced server-side on every protected endpoint (401/403)
 - 100 % parameterized SQL (pg), zod validation on every input
 - HTML sanitizer (allow-list) for CMS bodies — script/iframe/event-handler stripping
@@ -124,7 +127,7 @@ gunzip < backup.sql.gz | docker compose exec -T db psql -U agh adare_platform
 | Integration | Where | Behaviour when unconfigured |
 |---|---|---|
 | SMS provider | `server/src/notify.js` → `sendSms()` | Logged as skipped; nothing marked sent |
-| Email/SMTP | `.env` `SMTP_*` | Disabled until authenticated SMTP is configured; admin reset mail goes to `ADMIN_PASSWORD_RESET_EMAIL` (default `smartsidama.tech@gmail.com`) |
+| Email/SMTP | `.env` `SMTP_*` | Disabled until authenticated SMTP is configured |
 | Telebirr gateway | `payments` provider_ref + manual verification | Finance verifies manually |
 | Object storage | `.env` `STORAGE_*` | Local `storage/` directory |
 | Maps API | Contact page uses OpenStreetMap links | Works without key |
@@ -159,16 +162,15 @@ loads eagerly.
 Staff app → **Leadership** view provides the full admin UI
 (add, edit, photo upload, mark current, ordering, hide/show).
 
-### Administrator password recovery
+### Yellow Fever and vaccine workflows
 
-The staff sign-in page's **Forgot password?** flow resets only the active
-`super_admin` account named by `ADMIN_PASSWORD_RESET_USERNAME` (default `Admin`).
-Reset links are sent only to `ADMIN_PASSWORD_RESET_EMAIL`, are single-use, and
-expire after 15 minutes. Configure `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`,
-and `SMTP_FROM` in the server's environment before enabling delivery. For
-Gmail, use a Google App Password and a Gmail address (or verified alias) for
-`SMTP_FROM`; store the password as a deployment secret and never commit or
-share it. `PUBLIC_BASE_URL` must be the public HTTPS site URL.
+Yellow Fever appointment requests can include passport details and an image.
+Passport images are encrypted in PostgreSQL and require the production
+`PASSPORT_ENCRYPTION_KEY`; retain that key securely for as long as encrypted
+documents exist. Pharmacy staff can track vaccine batches and transfers, while
+authorized nursing staff submit daily activity reports. DHIS2 submission is
+optional and requires configured data-set, organization-unit, element mappings,
+and credentials.
 
 ### HR educational credentials
 

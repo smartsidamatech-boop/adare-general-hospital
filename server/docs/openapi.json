@@ -38,8 +38,6 @@
   "paths": {
     "/health": { "get": { "summary": "Health check", "responses": { "200": { "description": "Healthy" }, "503": { "description": "Degraded" } } } },
     "/auth/login": { "post": { "summary": "Staff or patient login", "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["username", "password"], "properties": { "username": { "type": "string" }, "password": { "type": "string" } } } } } }, "responses": { "200": { "description": "access_token + user" }, "401": { "description": "Invalid credentials" }, "429": { "description": "Locked / rate-limited" } } } },
-    "/auth/password-reset/request": { "post": { "summary": "Request a single-use administrator reset link by email", "responses": { "200": { "description": "Generic response; does not reveal whether the account exists" }, "429": { "description": "Rate limited" }, "503": { "description": "SMTP is not configured" } } } },
-    "/auth/password-reset/confirm": { "post": { "summary": "Set a new administrator password using a reset token", "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["token", "password"], "properties": { "token": { "type": "string" }, "password": { "type": "string", "minLength": 10, "maxLength": 200 } } } } } }, "responses": { "200": { "description": "Password updated" }, "400": { "description": "Reset token is invalid or expired" }, "429": { "description": "Rate limited" } } } },
     "/auth/register": { "post": { "summary": "Patient self-registration", "responses": { "201": { "description": "Account + patient number" }, "409": { "description": "Duplicate phone" } } } },
     "/auth/refresh": { "post": { "summary": "Rotate refresh token (cookie) → new access token", "responses": { "200": { "description": "New access token" }, "401": { "description": "Expired" } } } },
     "/auth/logout": { "post": { "security": [{ "bearerAuth": [] }], "summary": "Sign out and revoke refresh token", "responses": { "200": { "description": "OK" } } } },
@@ -55,33 +53,6 @@
     "/news/{slug}": { "get": { "summary": "Single article", "parameters": [{ "name": "slug", "in": "path", "required": true }], "responses": { "200": { "description": "Article" }, "404": { "description": "Not found" } } } },
     "/health-articles": { "get": { "summary": "Health education articles", "responses": { "200": { "description": "Articles" } } } },
     "/search": { "get": { "summary": "Global public search", "parameters": [{ "name": "q", "in": "query", "required": true }], "responses": { "200": { "description": "Mixed results" } } } },
-    "/research-documents": {
-      "get": { "summary": "List hospital-approved public research documents", "responses": { "200": { "description": "Published documents only" } } }
-    },
-    "/research-documents/{id}/download": {
-      "get": { "summary": "Download an approved PDF", "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }], "responses": { "200": { "description": "PDF attachment" }, "404": { "description": "Not found or not approved" } } }
-    },
-    "/admin/research-documents": {
-      "get": { "security": [{ "bearerAuth": [] }], "summary": "List research document submissions for staff", "responses": { "200": { "description": "Submissions and review status" } } },
-      "post": {
-        "security": [{ "bearerAuth": [] }],
-        "summary": "Upload a PDF for hospital administrator approval",
-        "requestBody": { "required": true, "content": { "multipart/form-data": { "schema": { "type": "object", "required": ["title", "category", "document"], "properties": { "title": { "type": "string" }, "description": { "type": "string" }, "category": { "type": "string", "enum": ["research", "guideline", "report", "policy", "other"] }, "document": { "type": "string", "format": "binary" } } } } } },
-        "responses": { "201": { "description": "Private pending submission" }, "413": { "description": "File exceeds upload limit" }, "415": { "description": "Only valid PDFs are accepted" } }
-      }
-    },
-    "/admin/research-documents/{id}/download": {
-      "get": { "security": [{ "bearerAuth": [] }], "summary": "Download a staff-only submission", "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }], "responses": { "200": { "description": "PDF attachment" }, "404": { "description": "Not found" } } }
-    },
-    "/admin/research-documents/{id}/review": {
-      "patch": {
-        "security": [{ "bearerAuth": [] }],
-        "summary": "Approve or reject a pending research document (hospital administrators)",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["status"], "properties": { "status": { "type": "string", "enum": ["APPROVED", "REJECTED"] }, "review_note": { "type": "string" } } } } } },
-        "responses": { "200": { "description": "Review saved; approved documents become public" }, "403": { "description": "Administrator role required" }, "409": { "description": "Document already reviewed" } }
-      }
-    },
     "/contact": { "post": { "summary": "Submit contact message (stored, admin inbox)", "responses": { "200": { "description": "Received" } } } },
     "/appointments": {
       "post": { "summary": "Book appointment → AGH-APT reference and email confirmation", "requestBody": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AppointmentCreate" } } } }, "responses": { "201": { "description": "PENDING appointment; response includes whether confirmation email was sent" }, "409": { "description": "Duplicate" }, "422": { "description": "Validation" } } },
@@ -112,20 +83,6 @@
     "/admin/users": {
       "get": { "security": [{ "bearerAuth": [] }], "summary": "List staff (admin)", "responses": { "200": { "description": "Users" } } },
       "post": { "security": [{ "bearerAuth": [] }], "summary": "Create staff user (admin)", "responses": { "201": { "description": "User" } } }
-    },
-    "/admin/users/{id}": {
-      "patch": { "security": [{ "bearerAuth": [] }], "summary": "Update, enable, disable, reset, or soft-delete a staff user; super-admin accounts are restricted", "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }], "responses": { "200": { "description": "User updated" }, "403": { "description": "Super-administrator permission required" } } }
-    },
-    "/admin/doctors": {
-      "post": { "security": [{ "bearerAuth": [] }], "summary": "Add a doctor to the public directory (hospital administrator)", "responses": { "201": { "description": "Doctor added" }, "403": { "description": "Hospital administrator permission required" } } }
-    },
-    "/admin/doctors/{id}": {
-      "patch": { "security": [{ "bearerAuth": [] }], "summary": "Edit a doctor profile", "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }], "responses": { "200": { "description": "Doctor updated" }, "404": { "description": "Active doctor not found" } } },
-      "delete": { "security": [{ "bearerAuth": [] }], "summary": "Remove a doctor from the public directory without deleting appointment history", "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }], "responses": { "200": { "description": "Doctor removed" }, "404": { "description": "Active doctor not found" } } }
-    },
-    "/admin/settings": {
-      "get": { "security": [{ "bearerAuth": [] }], "summary": "Read staff-editable hospital settings", "responses": { "200": { "description": "Settings" } } },
-      "patch": { "security": [{ "bearerAuth": [] }], "summary": "Update a hospital setting, including validated homepage impact statistics", "responses": { "200": { "description": "Setting updated" }, "422": { "description": "Invalid setting value" } } }
     },
     "/admin/news": { "get": { "security": [{ "bearerAuth": [] }], "summary": "CMS: list articles" }, "post": { "security": [{ "bearerAuth": [] }], "summary": "CMS: create article" } },
     "/admin/audit": { "get": { "security": [{ "bearerAuth": [] }], "summary": "Audit log (admin only)", "responses": { "200": { "description": "Log entries" } } } },

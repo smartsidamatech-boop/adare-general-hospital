@@ -18,7 +18,7 @@ const signatures = [
   { ext: 'png', bytes: [0x89, 0x50, 0x4e, 0x47] },
   { ext: 'webp', bytes: [0x52, 0x49, 0x46, 0x46] },
 ];
-const doctorSchema = z.object({
+const doctorCreateSchema = z.object({
   full_name: z.string().trim().min(2).max(150),
   title: z.string().max(120).optional().default(''),
   department_id: z.number().int().positive().nullable().optional(),
@@ -34,7 +34,7 @@ function imageType(buffer) {
   return signatures.find(s => s.bytes.every((value, index) => buffer[index] === value) && (s.ext !== 'webp' || buffer.slice(8, 12).toString() === 'WEBP'))?.ext;
 }
 
-doctorsAdminRouter.post('/', requireRole(), validate(doctorSchema), wrap(async (req, res) => {
+doctorsAdminRouter.post('/', requireRole(), validate(doctorCreateSchema), wrap(async (req, res) => {
   const doctor = req.body;
   const departmentId = doctor.department_id ?? null;
   if (departmentId !== null && !await one('SELECT id FROM departments WHERE id=$1 AND is_active', [departmentId])) {
@@ -69,7 +69,7 @@ doctorsAdminRouter.post('/', requireRole(), validate(doctorSchema), wrap(async (
   ok(res, { doctor: row }, 'Doctor added', 201);
 }));
 
-doctorsAdminRouter.patch('/:id(\\d+)', requireRole(), validate(doctorSchema), wrap(async (req, res) => {
+doctorsAdminRouter.patch('/:id(\\d+)', requireRole(), validate(doctorCreateSchema), wrap(async (req, res) => {
   const id = Number(req.params.id);
   const doctor = req.body;
   const departmentId = doctor.department_id ?? null;

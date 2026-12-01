@@ -9,7 +9,6 @@ const DoctorsPage = lazy(() => import('./pages/Doctors.jsx'));
 const DepartmentsPage = lazy(() => import('./pages/Departments.jsx'));
 const AboutPage = lazy(() => import('./pages/About.jsx'));
 const NewsPage = lazy(() => import('./pages/News.jsx'));
-const ResearchPage = lazy(() => import('./pages/Research.jsx'));
 const NewsArticlePage = lazy(() => import('./pages/NewsArticle.jsx'));
 const AppointmentPage = lazy(() => import('./pages/Appointment.jsx'));
 const ContactPage = lazy(() => import('./pages/Contact.jsx'));
@@ -42,7 +41,6 @@ export default function App() {
             <Route path="/departments" element={<DepartmentsPage />} />
             <Route path="/about" element={<AboutPage />} />
             <Route path="/news" element={<NewsPage />} />
-            <Route path="/research" element={<ResearchPage />} />
             <Route path="/news/:slug" element={<NewsArticlePage />} />
             <Route path="/appointments" element={<AppointmentPage />} />
             <Route path="/contact" element={<ContactPage />} />
@@ -54,6 +52,7 @@ export default function App() {
             <Route path="/terms" element={<PolicyPage kind="terms" />} />
             <Route path="*" element={<NotFound />} />
           </Route>
+          <Route path="/admin/login" element={<StaffPage />} />
           <Route path="/staff/*" element={<StaffPage />} />
         </Routes>
       </Suspense>

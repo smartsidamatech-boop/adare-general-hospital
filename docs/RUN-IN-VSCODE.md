@@ -4,7 +4,7 @@
 
 | Tool | Version | Download |
 |---|---|---|
-| Node.js | 20 or newer | https://nodejs.org (LTS) |
+| Node.js | 22 or newer | https://nodejs.org (LTS) |
 | PostgreSQL | 14 or newer | https://www.postgresql.org/download/ (Windows: EDB installer) |
 | VS Code | latest | https://code.visualstudio.com |
 | Git (optional) | any | https://git-scm.com |
@@ -56,13 +56,9 @@ Copy `server/.env.example` to `server/.env`. Set `NODE_ENV=development` and
 `SECURE_COOKIES=0`, then replace every placeholder with your local database
 password and long random secrets. Never commit `server/.env`.
 
-The staff sign-in page can email a one-time admin password-reset link to the
-address in `ADMIN_PASSWORD_RESET_EMAIL`. To enable it, configure authenticated
-SMTP with `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_FROM`, and set
-`PUBLIC_BASE_URL` to the site's HTTPS URL. Gmail requires an App Password; keep
-it only in the local `.env` or deployment secret settings, use a Gmail sender
-address (or verified alias), and never place the password in source control or
-chat. Email-based reset remains unavailable until SMTP is configured.
+In production, set `PASSPORT_ENCRYPTION_KEY` to a dedicated 64-character
+hexadecimal key in the host's secret settings. Keep it stable and backed up;
+losing it prevents decrypting stored passport images. Do not commit the key.
 
 ---
 

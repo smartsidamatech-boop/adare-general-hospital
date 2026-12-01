@@ -12,7 +12,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./server/db:/docker-entrypoint-initdb.d:ro   # 001_schema.sql + 002_seed.sql on first boot
+      - ./server/db:/docker-entrypoint-initdb.d:ro   # Numbered PostgreSQL schema, seed, and feature migrations
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U agh -d adare_platform"]
       interval: 10s
@@ -36,9 +36,7 @@ services:
       SMTP_USER: ${SMTP_USER:-appointments@adaregeneralhospital.com}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-appointments@adaregeneralhospital.com}
-      ADMIN_PASSWORD_RESET_EMAIL: ${ADMIN_PASSWORD_RESET_EMAIL:-smartsidama.tech@gmail.com}
-      ADMIN_PASSWORD_RESET_USERNAME: ${ADMIN_PASSWORD_RESET_USERNAME:-Admin}
-      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://adaregeneralhospital.com}
+      PASSPORT_ENCRYPTION_KEY: ${PASSPORT_ENCRYPTION_KEY:?set PASSPORT_ENCRYPTION_KEY}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
     depends_on:
