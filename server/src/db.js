@@ -7,7 +7,8 @@ export const pool = new pg.Pool({
     config.databaseSchema ? `-c search_path=${config.databaseSchema}` : '',
     '-c client_encoding=WIN1252',
   ].filter(Boolean).join(' '),
-  max: 10,
+  max: 4,
+  connectionTimeoutMillis: 5000,
 });
 
 export async function q(text, params = []) {
