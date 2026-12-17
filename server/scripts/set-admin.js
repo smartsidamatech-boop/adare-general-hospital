@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { pool } from '../src/db.js';
 import { validateConfig } from '../src/config.js';
+import { assertAdminResetTarget } from '../src/admin-account.js';
 
 const username = process.env.ADMIN_USERNAME;
 const password = process.env.ADMIN_PASSWORD;
@@ -30,9 +31,7 @@ try {
   if (matches.rowCount > 1) throw new Error('Multiple accounts match this username; resolve the duplicate first.');
 
   const existing = matches.rows[0];
-  if (existing && existing.role_code !== 'super_admin') {
-    throw new Error('That username belongs to a non-super-admin account; choose a different username.');
-  }
+  assertAdminResetTarget(existing, process.env.ADMIN_RESET_ONLY === '1');
 
   const passwordHash = await bcrypt.hash(password, 11);
   if (existing) {

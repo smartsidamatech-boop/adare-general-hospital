@@ -62,6 +62,23 @@ docker compose exec api node scripts/create-admin.js admin "Hospital Administrat
 
 To create or reset a super administrator, set `ADMIN_USERNAME` and `ADMIN_PASSWORD` securely in the app environment, then run `node scripts/set-admin.js` from `server/`.
 
+### Resetting a production admin with GitHub Actions
+
+The manually triggered **Reset production admin password** workflow resets an
+existing super-admin only; it refuses to create an account. Configure the
+`production-admin-reset` GitHub Environment with these secrets:
+
+- `ALETCLOUD_PROD_DATABASE_URL`: externally reachable AletCloud PostgreSQL URL
+  with TLS verification enabled (do not use the internal `.svc.cluster.local` host).
+- `ALETCLOUD_PROD_JWT_SECRET` and `ALETCLOUD_PROD_REFRESH_TOKEN_SECRET`.
+- `PROD_ADMIN_RESET_PASSWORD`: the new password, at least 10 characters.
+
+Restrict the environment to the `main` branch and enable required reviewers.
+Run the workflow on `main`, enter the existing super-admin username, and choose
+`RESET_PRODUCTION_ADMIN` for confirmation. After a successful run, delete
+`PROD_ADMIN_RESET_PASSWORD` from the GitHub Environment secrets. The workflow
+does not print the password.
+
 ## Development
 
 `npm run seed` creates local development accounts with random passwords and prints
