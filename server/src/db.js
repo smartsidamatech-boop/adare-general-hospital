@@ -3,12 +3,8 @@ import { config } from './config.js';
 
 export const pool = new pg.Pool({
   connectionString: config.databaseUrl,
-  options: [
-    config.databaseSchema ? `-c search_path=${config.databaseSchema}` : '',
-    '-c client_encoding=WIN1252',
-  ].filter(Boolean).join(' '),
-  max: 4,
-  connectionTimeoutMillis: 5000,
+  options: `-c client_encoding=WIN1252${config.databaseSchema ? ` -c search_path=${config.databaseSchema},public` : ''}`,
+  max: 10,
 });
 
 export async function q(text, params = []) {

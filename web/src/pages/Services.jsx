@@ -43,31 +43,21 @@ export default function Services() {
       </div>
       <div className="card-grid">
         {sorted === null && [...Array(6)].map((_, i) => <div key={i} className="skeleton" style={{ height: 180 }} />)}
-        {sorted?.map(s => {
-          const isYellowFever = s.slug === 'yellow-fever-vaccination';
-          const bookingHref = `/appointments?service=${encodeURIComponent(s.id)}${isYellowFever ? '#yellow-fever-vaccination' : ''}`;
-          return (
-            <div className="card" key={s.id}>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {!isYellowFever && <span className="tag">{s.department || 'General'}</span>}
-                {s.emergency && <span className="tag red">24/7</span>}
-                {s.bookable && <span className="tag green">Bookable</span>}
-              </div>
-              <h3 style={{ marginTop: 10 }}>
-                {isYellowFever ? <Link className="yellow-fever-service-link" to={bookingHref}>{s.name}</Link> : s.name}
-              </h3>
-              <p className="muted" style={{ fontSize: 14 }}>{s.description}</p>
-              <p className="meta" style={{ margin: '10px 0' }}>
-                {s.available_days} · {s.working_hours}{s.location ? ` · ${s.location}` : ''}
-              </p>
-              {s.bookable && (
-                <Link className="btn btn-outline btn-sm" to={bookingHref}>
-                  {isYellowFever ? 'Go to vaccination step 03' : 'Book appointment'}
-                </Link>
-              )}
+        {sorted?.map(s => (
+          <div className="card" key={s.id}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <span className="tag">{s.department || 'General'}</span>
+              {s.emergency && <span className="tag red">24/7</span>}
+              {s.bookable && <span className="tag green">Bookable</span>}
             </div>
-          );
-        })}
+            <h3 style={{ marginTop: 10 }}>{s.name}</h3>
+            <p className="muted" style={{ fontSize: 14 }}>{s.description}</p>
+            <p className="meta" style={{ margin: '10px 0' }}>
+              {s.available_days} · {s.working_hours}{s.location ? ` · ${s.location}` : ''}
+            </p>
+            {s.bookable && <Link className="btn btn-outline btn-sm" to={`/appointments?service=${s.id}`}>Book appointment</Link>}
+          </div>
+        ))}
         {sorted?.length === 0 && <p className="muted">No services match your search.</p>}
       </div>
     </div>

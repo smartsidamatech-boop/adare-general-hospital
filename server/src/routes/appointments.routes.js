@@ -268,11 +268,11 @@ appointmentsRouter.get('/', requireAuth, wrap(async (req, res) => {
   if (req.query.date) { params.push(req.query.date); where.push(`(a.preferred_date = $${params.length} OR a.scheduled_date = $${params.length})`); }
   if (req.query.department_id) { params.push(Number(req.query.department_id)); where.push(`a.department_id = $${params.length}`); }
   if (req.query.doctor_id) { params.push(Number(req.query.doctor_id)); where.push(`a.doctor_id = $${params.length}`); }
-  if (req.query.q) { params.push(`%${req.query.q}%`); where.push(`(a.patient_name LIKE $${params.length} OR a.phone LIKE $${params.length} OR a.reference LIKE $${params.length})`); }
+  if (req.query.q) { params.push(`%${req.query.q}%`); where.push(`(a.patient_name ILIKE $${params.length} OR a.phone ILIKE $${params.length} OR a.reference ILIKE $${params.length})`); }
   const page = Math.max(1, Number(req.query.page || 1));
   const per = Math.min(100, Math.max(10, Number(req.query.per_page || 50)));
   const base = `FROM appointments a WHERE ${where.join(' AND ')}`;
-  const total = Number((await q(`SELECT count(*) AS count ${base}`, params)).rows[0].count);
+  const total = Number((await q(`SELECT count(*) ${base}`, params)).rows[0].count);
   const rows = (await q(
     `SELECT a.*, d.name AS department, doc.full_name AS doctor, s.name AS service, u.full_name AS handled_by_name
      FROM appointments a
@@ -316,9 +316,9 @@ appointmentsRouter.get('/vaccine-stock', requireAuth, wrap(async (req, res) => {
   if (!canAdminister) throw fail(403, 'FORBIDDEN', 'Nursing permission is required to view vaccine stock for administration.');
   const rows = (await q(
     `SELECT r.id AS stock_receipt_id, r.vaccine_name, r.batch_number, r.expiry_date,
-            t.unit_name, sum(t.quantity)
+            t.unit_name, sum(t.quantity)::int
               - coalesce((SELECT sum(u.quantity) FROM vaccine_stock_usages u
-                          WHERE u.stock_receipt_id=r.id AND u.unit_name=t.unit_name),0) AS available
+                          WHERE u.stock_receipt_id=r.id AND u.unit_name=t.unit_name),0)::int AS available
      FROM vaccine_stock_transfers t
      JOIN vaccine_stock_receipts r ON r.id=t.stock_receipt_id
      WHERE r.expiry_date >= CURRENT_DATE
@@ -346,7 +346,7 @@ appointmentsRouter.patch('/:reference', requireAuth, validate(patchSchema), wrap
     }
 
     const appt = await tx(async (client) => {
-      const row = (await client.query('SELECT * FROM appointments WHERE reference=$1', [reference])).rows[0];
+      const row = (await client.query('SELECT * FROM appointments WHERE reference=$1 FOR UPDATE', [reference])).rows[0];
       if (!row) throw fail(404, 'NOT_FOUND', 'Appointment not found.');
       if (!t.from.includes(row.status)) {
         throw fail(409, 'INVALID_TRANSITION', `Cannot ${req.body.action} an appointment in status ${row.status}.`);
@@ -366,7 +366,7 @@ appointmentsRouter.patch('/:reference', requireAuth, validate(patchSchema), wrap
     broadcast('appointment', { reference, status: t.to }, { roles: ['receptionist', 'doctor', 'nurse'] });
 
     const patientMsgs = {
-      confirm: `Your appointment ${reference} is CONFIRMED for ${req.body.scheduled_date || toIsoDate(appt.preferred_date)}`.trim() + '.',
+      confirm: `Your appointment ${reference} is CONFIRMED for ${req.body.scheduled_date || appt.preferred_date?.toISOString?.().slice(0,10) || ''}`.trim() + '.',
       reject: `Your appointment request ${reference} could not be confirmed. ${note}`,
       reschedule: `Your appointment ${reference} was rescheduled to ${req.body.scheduled_date}${req.body.scheduled_time ? ' ' + req.body.scheduled_time : ''}.`,
       cancel: `Your appointment ${reference} has been cancelled. ${note}`,
@@ -419,14 +419,14 @@ appointmentsRouter.post('/:reference/vaccination', requireAuth, validate(vaccina
   const { stock_receipt_id: receiptId, unit_name: unitName, yellow_card_certificate_issued: certificateIssued } = req.body;
   const result = await tx(async (client) => {
     const appointment = (await client.query(
-      'SELECT id, reference, status FROM appointments WHERE reference=$1 AND yellow_fever_vaccination=true',
+      'SELECT id, reference, status FROM appointments WHERE reference=$1 AND yellow_fever_vaccination=true FOR UPDATE',
       [reference])).rows[0];
     if (!appointment) throw fail(404, 'NOT_FOUND', 'Yellow Fever appointment not found.');
     if (!['CHECKED_IN', 'IN_CONSULTATION'].includes(appointment.status)) {
       throw fail(409, 'INVALID_TRANSITION', 'Check in the patient before recording Yellow Fever vaccination.');
     }
     const receipt = (await client.query(
-      'SELECT id, vaccine_name, batch_number, expiry_date FROM vaccine_stock_receipts WHERE id=$1',
+      'SELECT id, vaccine_name, batch_number, expiry_date FROM vaccine_stock_receipts WHERE id=$1 FOR UPDATE',
       [receiptId])).rows[0];
     if (!receipt) throw fail(404, 'NOT_FOUND', 'Vaccine stock batch not found.');
     if (String(receipt.expiry_date).slice(0, 10) < new Date().toISOString().slice(0, 10)) {

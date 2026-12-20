@@ -79,8 +79,8 @@ paymentsRouter.get('/', requireAuth, requireRole('finance', 'receptionist'), wra
   const params = []; const where = ['1=1'];
   if (req.query.status) { params.push(req.query.status); where.push(`p.status = $${params.length}`); }
   if (req.query.method) { params.push(req.query.method); where.push(`p.method = $${params.length}`); }
-  if (req.query.date) { params.push(req.query.date); where.push(`p.created_at::date = $${params.length}::date`); }
-  if (req.query.q) { params.push(`%${req.query.q}%`); where.push(`(p.payer_name LIKE $${params.length} OR p.reference LIKE $${params.length} OR p.provider_ref LIKE $${params.length})`); }
+  if (req.query.date) { params.push(req.query.date); where.push(`p.created_at::date = $${params.length}`); }
+  if (req.query.q) { params.push(`%${req.query.q}%`); where.push(`(p.payer_name ILIKE $${params.length} OR p.reference ILIKE $${params.length} OR p.provider_ref ILIKE $${params.length})`); }
   const rows = (await q(
     `SELECT p.id, p.reference, p.patient_id, p.appointment_ref, p.payer_name, p.phone,
             p.amount, p.currency, p.method, p.provider_ref, p.status, p.status_note,
@@ -98,14 +98,11 @@ paymentsRouter.get('/', requireAuth, requireRole('finance', 'receptionist'), wra
 paymentsRouter.get('/summary', requireAuth, requireRole('finance', 'receptionist'), wrap(async (_req, res) => {
   const [today, month, counts, byMethod, daily] = await Promise.all([
     one(`SELECT coalesce(sum(amount),0) v FROM payments WHERE status='SUCCESSFUL' AND created_at::date = CURRENT_DATE`),
-    one(`SELECT coalesce(sum(amount),0) v FROM payments
-         WHERE status='SUCCESSFUL'
-           AND created_at >= date_trunc('month', CURRENT_TIMESTAMP)
-           AND created_at < date_trunc('month', CURRENT_TIMESTAMP) + INTERVAL '1 month'`),
+    one(`SELECT coalesce(sum(amount),0) v FROM payments WHERE status='SUCCESSFUL' AND date_trunc('month', created_at) = date_trunc('month', now())`),
     q(`SELECT status, count(*) c FROM payments GROUP BY status`),
     q(`SELECT method, count(*) c, coalesce(sum(amount),0) total FROM payments WHERE status='SUCCESSFUL' GROUP BY method ORDER BY total DESC`),
     q(`SELECT created_at::date AS day, coalesce(sum(amount) FILTER (WHERE status='SUCCESSFUL'),0) AS verified, count(*) AS submissions
-       FROM payments WHERE created_at > CURRENT_TIMESTAMP - INTERVAL '14 days' GROUP BY 1 ORDER BY 1`),
+       FROM payments WHERE created_at > now() - interval '14 days' GROUP BY 1 ORDER BY 1`),
   ]);
   ok(res, {
     today_revenue: Number(today.v), month_revenue: Number(month.v),
@@ -139,7 +136,7 @@ paymentsRouter.patch('/:reference', requireAuth, requireRole('finance'), validat
       throw fail(422, 'VALIDATION', 'A note is required when failing or cancelling a payment.');
     }
     const payment = await tx(async (client) => {
-      const row = (await client.query('SELECT * FROM payments WHERE reference=$1', [reference])).rows[0];
+      const row = (await client.query('SELECT * FROM payments WHERE reference=$1 FOR UPDATE', [reference])).rows[0];
       if (!row) throw fail(404, 'NOT_FOUND', 'Payment not found.');
       if (row.procurement_id && row.method === 'bank_transfer' && status === 'SUCCESSFUL' && !row.receipt_path) {
         throw fail(409, 'DEPOSIT_SLIP_REQUIRED', 'A bank deposit slip must be uploaded before verifying this tender payment.');
@@ -192,7 +189,7 @@ paymentsRouter.get('/export/csv', requireAuth, requireRole('finance'), wrap(asyn
   const esc = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
   res.write('\uFEFFReference,Payer,Phone,Amount,Currency,Method,Provider Ref,Status,Created\n');
   for (const r of rows) {
-    res.write([r.reference, r.payer_name, r.phone, r.amount, r.currency, r.method, r.provider_ref, r.status, new Date(r.created_at).toISOString()].map(esc).join(',') + '\n');
+    res.write([r.reference, r.payer_name, r.phone, r.amount, r.currency, r.method, r.provider_ref, r.status, r.created_at.toISOString()].map(esc).join(',') + '\n');
   }
   res.end();
 }));

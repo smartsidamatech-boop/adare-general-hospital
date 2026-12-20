@@ -10,7 +10,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { config, validateConfig } from './config.js';
+import { config } from './config.js';
 import { pool } from './db.js';
 import { errorHandler, ok } from './http.js';
 import { hashPassword, requireAuth } from './auth.js';
@@ -103,11 +103,10 @@ app.use((req, res) => res.status(404).json({ ok: false, code: 'NOT_FOUND', error
 app.use(errorHandler);
 
 async function startServer() {
+  if (config.env === 'production' && !/^[a-f0-9]{64}$/i.test(config.passportEncryptionKey)) {
+    throw new Error('PASSPORT_ENCRYPTION_KEY must be set to 64 hexadecimal characters in production.');
+  }
   try {
-    validateConfig();
-    if (config.env === 'production' && !/^[a-f0-9]{64}$/i.test(config.passportEncryptionKey)) {
-      throw new Error('PASSPORT_ENCRYPTION_KEY must be set to 64 hexadecimal characters in production.');
-    }
     await runMigrations(false);
     await bootstrapInitialAdmin();
   } catch (error) {

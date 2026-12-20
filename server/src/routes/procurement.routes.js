@@ -163,7 +163,7 @@ const tenderSchema = z.object({
 
 procurementAdminRouter.get('/', wrap(async (_req, res) => {
   const rows = (await q(`SELECT t.id, t.reference, t.title, t.price, t.currency, t.deadline, t.status, t.released_at, t.created_at,
-    count(p.id) AS payment_count, count(p.id) FILTER (WHERE p.status='PENDING') AS pending_payments
+    count(p.id)::int AS payment_count, count(p.id) FILTER (WHERE p.status='PENDING')::int AS pending_payments
     FROM procurement_tenders t LEFT JOIN payments p ON p.procurement_id=t.id
     GROUP BY t.id ORDER BY t.created_at DESC`)).rows;
   ok(res, { tenders: rows }, 'Procurement admin');

@@ -1,9 +1,7 @@
 // Development/testing seed accounts — clearly labeled, NOT for production.
 // Production admins are created with scripts/create-admin.js instead.
 import bcrypt from 'bcryptjs';
-import crypto from 'node:crypto';
 import { pool } from '../src/db.js';
-import { validateConfig } from '../src/config.js';
 
 // One-click demo role accounts (testing suite — random unusable passwords;
 // they are only reachable through /api/auth/demo-login while DEMO_MODE is on).
@@ -20,18 +18,19 @@ const DEMO_ACCOUNTS = [
 ];
 
 const DEV_ACCOUNTS = [
-  ['admin',       'Hospital Administrator (DEV)', 'hospital_admin'],
-  ['reception1',  'Meseret Alemu (DEV)',          'receptionist'],
-  ['doctor1',     'Dr. Alemu Bekele (DEV)',       'doctor'],
-  ['nurse1',      'Sr. Almaz Haile (DEV)',        'nurse'],
-  ['finance1',    'Tadesse Bekele (DEV)',         'finance'],
-  ['content1',    'Selam Kebede (DEV)',           'content_manager'],
+  ['admin',       'Hospital Administrator (DEV)', 'hospital_admin',  'AdareAdmin#2026'],
+  ['reception1',  'Meseret Alemu (DEV)',          'receptionist',    'AdareReception#2026'],
+  ['doctor1',     'Dr. Alemu Bekele (DEV)',       'doctor',          'AdareDoctor#2026'],
+  ['nurse1',      'Sr. Almaz Haile (DEV)',        'nurse',           'AdareNurse#2026'],
+  ['finance1',    'Tadesse Bekele (DEV)',         'finance',         'AdareFinance#2026'],
+  ['content1',    'Selam Kebede (DEV)',           'content_manager', 'AdareContent#2026'],
 ];
 
 // Real doctors are loaded by db/006_real_doctors.sql — no fictional seeds.
 const DOCTORS = [];
 
 async function seedDemoAccounts() {
+  const crypto = await import('node:crypto');
   for (const [username, fullName, role] of DEMO_ACCOUNTS) {
     const exists = await pool.query('SELECT id FROM users WHERE username=$1', [username]);
     if (exists.rowCount) { console.log(`= ${username} exists`); continue; }
@@ -56,18 +55,16 @@ async function seedDemoAccounts() {
 }
 
 async function main() {
-  validateConfig();
   await seedDemoAccounts();
-  for (const [username, fullName, role] of DEV_ACCOUNTS) {
+  for (const [username, fullName, role, password] of DEV_ACCOUNTS) {
     const exists = await pool.query('SELECT id FROM users WHERE username=$1', [username]);
     if (exists.rowCount) { console.log(`= ${username} exists`); continue; }
-    const password = crypto.randomBytes(24).toString('hex');
     const hash = await bcrypt.hash(password, 11);
     await pool.query(
       `INSERT INTO users (username, full_name, password_hash, role_id)
        VALUES ($1,$2,$3,(SELECT id FROM roles WHERE code=$4))`,
       [username, fullName, hash, role]);
-    console.log(`+ created ${username} (${role}) — one-time development password: ${password}`);
+    console.log(`+ created ${username} (${role}) — dev password: ${password}`);
   }
   for (const [slug, name, title, dept, specialty, quals, langs] of DOCTORS) {
     const exists = await pool.query('SELECT id FROM doctors WHERE slug=$1', [slug]);

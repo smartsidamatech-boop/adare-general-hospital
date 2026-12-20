@@ -35,7 +35,7 @@ All commands below are typed there.
 Open **SQL Shell (psql)** from the Windows Start menu
 (press Enter 4 times to accept defaults, then type your postgres password):
 ```sql
-CREATE USER agh WITH PASSWORD 'choose-a-unique-local-password';
+CREATE USER agh WITH PASSWORD 'AghDevPg2026';
 CREATE DATABASE adare_platform OWNER agh;
 \q
 ```
@@ -57,9 +57,17 @@ Each command asks for the postgres password.
 > then close and reopen the VS Code terminal.
 
 ### Step 5. Create the server settings file
-Copy `server/.env.example` to `server/.env`, set `NODE_ENV=development` and
-`SECURE_COOKIES=0`, then replace every placeholder with your own database
-password and long random secrets. Never commit `server/.env`.
+In the VS Code file explorer (left side):
+1. Right-click the **`server`** folder → **New File** → name it exactly: `.env`
+2. Paste this inside and save (Ctrl+S):
+```
+NODE_ENV=development
+PORT=4000
+DATABASE_URL=postgres://agh:AghDevPg2026@127.0.0.1:5432/adare_platform
+JWT_SECRET=change-me-to-any-long-random-text-123456
+REFRESH_TOKEN_SECRET=change-me-too-another-random-text-654321
+SECURE_COOKIES=0
+```
 
 ### Step 6. Install packages + create staff accounts
 In the VS Code terminal:
@@ -71,8 +79,7 @@ cd ../web
 npm install
 cd ..
 ```
-The seed command prints a random one-time password for each new development
-account. Save those passwords privately; existing accounts are not reset.
+You should see: `+ created admin … reception1 … finance1 …`
 
 ---
 
@@ -102,7 +109,7 @@ Browser → **http://localhost:5173**
 Sign-ins:
 | Page | URL | Account |
 |---|---|---|
-| Staff dashboard | http://localhost:5173/staff | `admin` / password printed by the seed command |
+| Staff dashboard | http://localhost:5173/staff | `admin` / `AdareAdmin#2026` |
 | Patient portal | http://localhost:5173/portal | register with any phone |
 
 To stop: click a terminal and press **Ctrl+C** (do it in both).
@@ -134,13 +141,11 @@ use Render.com / Railway / a VPS with the included Docker files for the full sit
 
 ## PART D — Push updates to GitHub from VS Code
 
-### Step 10. First push (after the GitHub repository is created)
-The selected destination is
-`https://github.com/smartsidamatech-boop/adare-general-hospital`. Create an
-empty public repository there, then initialize this project in VS Code with
-**Source Control → Initialize Repository**. Review the files carefully before
-committing; `.env` files, local storage uploads, and private records must remain
-excluded. Use **Publish Branch** and sign in when prompted.
+### Step 10. First push (if you haven't yet)
+1. Click the **Source Control** icon in the left bar (or `Ctrl+Shift+G`)
+2. You'll see the repo is ready with commits — click **“Sync Changes”** or **“Publish Branch”**
+3. A browser window opens → **Sign in to GitHub** → authorize → done
+4. Check https://github.com/NewEthiopia/ADARE-1954 — your code is there
 
 ### Step 11. Every later change
 1. Edit files → save
@@ -149,8 +154,8 @@ excluded. Use **Publish Branch** and sign in when prompted.
 
 ### Step 12. Get updates on another computer
 ```bash
-git clone https://github.com/smartsidamatech-boop/adare-general-hospital.git
-cd adare-general-hospital
+git clone https://github.com/NewEthiopia/ADARE-1954.git
+cd ADARE-1954
 ```
 …then do Steps 4–6 once (database + .env + npm install) and run with Steps 7–8.
 If you already cloned before, just:

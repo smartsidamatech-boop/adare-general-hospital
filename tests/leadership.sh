@@ -2,9 +2,6 @@
 # Leadership carousel + CMS API tests
 set -u
 BASE="${1:-http://127.0.0.1:4000}"
-: "${TEST_ADMIN_PASSWORD:?Set this to the admin password printed by the seed command}"
-: "${TEST_RECEPTION_PASSWORD:?Set this to the receptionist password printed by the seed command}"
-: "${TEST_CONTENT_PASSWORD:?Set this to the content manager password printed by the seed command}"
 PASS=0; FAIL=0
 check() { if [ "$2" = "1" ]; then PASS=$((PASS+1)); echo "  PASS  $1"; else FAIL=$((FAIL+1)); echo "✗ FAIL  $1   ${3:-}"; fi; }
 jv() { python3 -c "import sys,json;d=json.load(sys.stdin);print(d$1)" 2>/dev/null; }
@@ -44,11 +41,11 @@ check "long-cache header on photos" "$(echo "$CACHE" | grep -q max-age && echo 1
 
 echo "=== RBAC ==="
 check "anonymous POST blocked (401)" "$(curl -s -o /dev/null -w '%{http_code}' -X POST $BASE/api/leadership -H 'Content-Type: application/json' -d '{"full_name":"X","position":"Y"}' | grep -q 401 && echo 1 || echo 0)"
-RTOK=$(curl -s -X POST $BASE/api/auth/login -H 'Content-Type: application/json' -d "{\"username\":\"reception1\",\"password\":\"$TEST_RECEPTION_PASSWORD\"}" | jv "['data']['access_token']")
+RTOK=$(curl -s -X POST $BASE/api/auth/login -H 'Content-Type: application/json' -d '{"username":"reception1","password":"AdareReception#2026"}' | jv "['data']['access_token']")
 check "receptionist POST blocked (403)" "$(curl -s -o /dev/null -w '%{http_code}' -X POST $BASE/api/leadership -H "Authorization: Bearer $RTOK" -H 'Content-Type: application/json' -d '{"full_name":"X","position":"Y"}' | grep -q 403 && echo 1 || echo 0)"
 
 echo "=== CMS workflow (content manager) ==="
-CTOK=$(curl -s -X POST $BASE/api/auth/login -H 'Content-Type: application/json' -d "{\"username\":\"content1\",\"password\":\"$TEST_CONTENT_PASSWORD\"}" | jv "['data']['access_token']")
+CTOK=$(curl -s -X POST $BASE/api/auth/login -H 'Content-Type: application/json' -d '{"username":"content1","password":"AdareContent#2026"}' | jv "['data']['access_token']")
 R=$(curl -s -X POST $BASE/api/leadership -H "Authorization: Bearer $CTOK" -H 'Content-Type: application/json' \
   -d '{"full_name":"CMS Test Leader","position":"Deputy Manager","manager_number":"7th","display_order":900}')
 LID=$(echo "$R" | jv "['data']['leader']['id']")
@@ -84,7 +81,7 @@ check "hidden leader not in public list" "$(curl -s $BASE/api/leadership | grep 
 check "hidden leader in ?all=1 CMS list" "$(curl -s -H "Authorization: Bearer $CTOK" "$BASE/api/leadership?all=1" | grep -q 'CMS Test Leader' && echo 1 || echo 0)"
 
 echo "=== Audit ==="
-ATOK=$(curl -s -X POST $BASE/api/auth/login -H 'Content-Type: application/json' -d "{\"username\":\"admin\",\"password\":\"$TEST_ADMIN_PASSWORD\"}" | jv "['data']['access_token']")
+ATOK=$(curl -s -X POST $BASE/api/auth/login -H 'Content-Type: application/json' -d '{"username":"admin","password":"AdareAdmin#2026"}' | jv "['data']['access_token']")
 check "LEADER_CREATED audited" "$(curl -s -H "Authorization: Bearer $ATOK" "$BASE/api/admin/audit?action=LEADER_CREATED" | grep -q 'CMS Test Leader' && echo 1 || echo 0)"
 check "LEADER_PHOTO_UPLOADED audited" "$(curl -s -H "Authorization: Bearer $ATOK" "$BASE/api/admin/audit?action=LEADER_PHOTO_UPLOADED" | grep -q leader- && echo 1 || echo 0)"
 

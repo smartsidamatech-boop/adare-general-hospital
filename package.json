@@ -1,15 +1,14 @@
 {
-  "name": "adare-general-hospital-platform",
+  "name": "adare-platform",
   "private": true,
-  "engines": {
-    "node": ">=22"
-  },
+  "type": "module",
   "workspaces": [
-    "web",
-    "server"
+    "server",
+    "web"
   ],
   "scripts": {
     "build": "npm run build --workspace=adare-web",
-    "start": "npm run start --workspace=adare-server"
+    "start": "npm run start --workspace=adare-server",
+    "test": "npm run test --workspace=adare-server"
   }
 }
