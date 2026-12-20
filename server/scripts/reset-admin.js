@@ -1,6 +1,5 @@
-import bcrypt from 'bcryptjs';
 import { pool } from '../src/db.js';
-import { assertAdminResetTarget } from '../src/admin-account.js';
+import { resetExistingSuperAdminPassword } from '../src/admin-reset.js';
 
 const username = process.env.ADMIN_USERNAME;
 const password = process.env.ADMIN_PASSWORD;
@@ -21,38 +20,9 @@ if (!password || password.length < 10 || password.length > 200) {
   throw new Error('Set ADMIN_PASSWORD to a value between 10 and 200 characters.');
 }
 
-const client = await pool.connect();
 try {
-  await client.query('BEGIN');
-  const matches = await client.query(
-    `SELECT u.id, r.code AS role_code
-     FROM users u JOIN roles r ON r.id = u.role_id
-     WHERE lower(u.username) = lower($1)
-     FOR UPDATE OF u`,
-    [username]
-  );
-  if (matches.rowCount > 1) {
-    throw new Error('Multiple accounts match this username; resolve the duplicate first.');
-  }
-
-  const existing = matches.rows[0];
-  assertAdminResetTarget(existing, true);
-
-  await client.query(
-    `UPDATE users
-     SET password_hash=$1, is_active=true, must_change_pw=false,
-         failed_attempts=0, locked_until=NULL, refresh_token_hash=NULL,
-         refresh_expires_at=NULL, deleted_at=NULL, updated_at=now()
-     WHERE id=$2`,
-    [await bcrypt.hash(password, 11), existing.id]
-  );
-
-  await client.query('COMMIT');
+  await resetExistingSuperAdminPassword({ username, password });
   console.log('Existing production super-admin password reset.');
-} catch (error) {
-  await client.query('ROLLBACK');
-  throw error;
 } finally {
-  client.release();
   await pool.end();
 }
