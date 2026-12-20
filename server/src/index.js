@@ -16,6 +16,8 @@ import { errorHandler, ok } from './http.js';
 import { hashPassword, requireAuth } from './auth.js';
 import { sseHandler } from './notify.js';
 import { runMigrations } from '../scripts/migrate.js';
+import { getStartupAdminResetConfig } from './admin-account.js';
+import { resetExistingSuperAdminPassword } from './admin-reset.js';
 import { authRouter } from './routes/auth.routes.js';
 import { demoRouter } from './routes/demo.routes.js';
 import { publicRouter } from './routes/public.routes.js';
@@ -107,8 +109,22 @@ async function startServer() {
     throw new Error('PASSPORT_ENCRYPTION_KEY must be set to 64 hexadecimal characters in production.');
   }
   try {
+    const adminResetConfig = getStartupAdminResetConfig(process.env);
+    if (adminResetConfig && [
+      process.env.BOOTSTRAP_ADMIN_USERNAME,
+      process.env.BOOTSTRAP_ADMIN_NAME,
+      process.env.BOOTSTRAP_ADMIN_PASSWORD,
+    ].some(Boolean)) {
+      throw new Error('Remove BOOTSTRAP_ADMIN_* variables before using the existing-admin reset.');
+    }
+
     await runMigrations(false);
-    await bootstrapInitialAdmin();
+    if (adminResetConfig) {
+      await resetExistingSuperAdminPassword(adminResetConfig);
+      console.info('[adare-platform] Existing production super-admin password reset; remove the temporary admin-reset variables.');
+    } else {
+      await bootstrapInitialAdmin();
+    }
   } catch (error) {
     console.error('[adare-platform] startup initialization failed:', error.message);
     throw error;
