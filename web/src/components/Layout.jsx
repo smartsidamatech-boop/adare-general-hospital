@@ -3,6 +3,7 @@ import { Outlet, NavLink, Link, useNavigate, useLocation } from 'react-router-do
 import { get } from '../lib/api.js';
 import { t, getLang, setLang, LANGS } from '../lib/i18n.js';
 import AssistantWidget from './AssistantWidget.jsx';
+import Icon from './Icon.jsx';
 
 export function useT() {
   const [, force] = useState(0);
@@ -76,30 +77,19 @@ export default function Layout() {
   const settings = useSettings();
   const location = useLocation();
   const [navOpen, setNavOpen] = useState(false);
-  const [theme, setTheme] = useState(document.documentElement.dataset.theme);
-  const toggleTheme = () => {
-    const next = theme === 'dark' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = next;
-    localStorage.setItem('agh_theme', next);
-    setTheme(next);
-  };
   const phone = settings.phone_emergency || settings.phone_main || '';
   return (
-    <>
+    <div className="tp-web-stage">
+      <div className="tp-fx" aria-hidden="true" />
       <a className="skip-link" href="#main">Skip to main content</a>
       <div className="topbar">
         <div className="wrap">
           <span>Hawassa, Sidama Regional State, Ethiopia · <a href={`tel:${phone.replace(/\s/g, '')}`}>{settings.phone_main || ''}</a></span>
-          <span style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
-            <span className="em">⚑ {tr('emergencyOpen')}</span>
-            <select aria-label="Language" value={getLang()} onChange={e => setLang(e.target.value)}
-              style={{ background: 'transparent', color: '#E8EEF3', border: '1px solid rgba(255,255,255,.3)', borderRadius: 5, padding: '2px 6px', fontSize: 12 }}>
-              {LANGS.map(l => <option key={l.code} value={l.code} style={{ color: '#111' }}>{l.flag} {l.label}</option>)}
+          <span className="topbar-tools">
+            <span className="em"><span className="topbar-led" aria-hidden="true" />{tr('emergencyOpen')}</span>
+            <select className="lang-select" aria-label="Language" value={getLang()} onChange={e => setLang(e.target.value)}>
+              {LANGS.map(l => <option key={l.code} value={l.code}>{l.flag} {l.label}</option>)}
             </select>
-            <button className="btn-ghost" onClick={toggleTheme} aria-label="Toggle dark mode"
-              style={{ background: 'none', border: 'none', color: '#E8EEF3', fontSize: 15 }}>
-              {theme === 'dark' ? '☀' : '☾'}
-            </button>
           </span>
         </div>
       </div>
@@ -121,7 +111,7 @@ export default function Layout() {
             <NavLink to="/departments">{tr('departments')}</NavLink>
             <NavLink to="/doctors">{tr('doctors')}</NavLink>
             <NavLink to="/news">{tr('news')}</NavLink>
-            <NavLink to="/procurement">Tenders</NavLink>
+            <NavLink to="/research">Research</NavLink>
             <NavLink to="/contact">{tr('contact')}</NavLink>
             <NavLink to="/portal">{tr('portal')}</NavLink>
           </nav>
@@ -135,7 +125,7 @@ export default function Layout() {
       </main>
 
       <a className="btn btn-emergency fab-emergency" href={`tel:${phone.replace(/\s/g, '')}`}>
-        ✆ {tr('callEmergency')}
+        <Icon name="phone" size={16} /> {tr('callEmergency')}
       </a>
       <AssistantWidget />
 
@@ -169,6 +159,7 @@ export default function Layout() {
               <h4>Hospital</h4>
               <Link to="/about">{tr('about')}</Link>
               <Link to="/procurement">Tenders &amp; Procurement</Link>
+              <Link to="/research">Research &amp; Documents</Link>
               <Link to="/contact">{tr('contact')}</Link>
               <Link to="/privacy">Privacy Policy</Link>
               <Link to="/terms">Terms of Service</Link>
@@ -181,6 +172,6 @@ export default function Layout() {
           </div>
         </div>
       </footer>
-    </>
+    </div>
   );
 }

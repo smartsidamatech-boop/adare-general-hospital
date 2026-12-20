@@ -17,5 +17,5 @@ RUN addgroup -S agh && adduser -S agh -G agh \
  && mkdir -p storage/uploads storage/private && chown -R agh:agh storage
 USER agh
 EXPOSE 4000
-HEALTHCHECK CMD wget -qO- http://127.0.0.1:4000/api/health || exit 1
+HEALTHCHECK CMD wget -qO- "http://127.0.0.1:${PORT:-4000}/api/health" >/dev/null || exit 1
 CMD ["node", "src/index.js"]
