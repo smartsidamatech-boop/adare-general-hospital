@@ -50,6 +50,15 @@ docker compose up -d --build
 docker compose exec api node scripts/create-admin.js admin "Hospital Administrator"
 ```
 
+## Reset the production super-admin password
+
+Use the **Reset production admin password** GitHub Actions workflow on `main`.
+The `production-admin-reset` GitHub environment must contain
+`ALETCLOUD_PROD_DATABASE_URL` and `PROD_ADMIN_RESET_PASSWORD` secrets. The
+workflow requires explicit confirmation and only updates an existing
+`super_admin`; it never creates an account or prints the password. Do not put
+either secret in source files or command-line arguments.
+
 ## Dev/test accounts (created by seed-dev.js — NEVER use in production)
 
 | username    | role            | password              |
