@@ -63,6 +63,7 @@ INSERT INTO departments (slug, name, name_am, description, location, sort_order)
 INSERT INTO services (slug, name, department_id, description, available_days, working_hours, emergency, bookable) VALUES
  ('emergency-care','Emergency & Trauma Care',(SELECT id FROM departments WHERE slug='emergency-trauma'),'Immediate care for injuries, trauma and sudden medical conditions.','Every day','24 hours',true,false),
  ('general-consultation','General Consultation (OPD)',(SELECT id FROM departments WHERE slug='opd'),'Consultation for new and returning patients with triage and referral.','Mon–Fri','8:00–17:00',false,true),
+ ('yellow-fever-vaccination','Yellow Fever Vaccination',(SELECT id FROM departments WHERE slug='opd'),'Passport verification, vaccine administration, and yellow card certificate issuance for eligible travelers and patients.','Mon–Fri','8:00–17:00',false,true),
  ('antenatal-care','Antenatal Care',(SELECT id FROM departments WHERE slug='mch'),'Pregnancy follow-up, screening and birth planning.','Mon–Fri','8:00–17:00',false,true),
  ('delivery','Delivery Services',(SELECT id FROM departments WHERE slug='mch'),'Safe delivery attended by skilled professionals.','Every day','24 hours',true,false),
  ('immunization','Child Immunization',(SELECT id FROM departments WHERE slug='mch'),'Routine EPI vaccination for infants and children.','Mon–Fri','8:00–12:00',false,true),
@@ -75,19 +76,6 @@ INSERT INTO services (slug, name, department_id, description, available_days, wo
  ('ultrasound','Ultrasound',(SELECT id FROM departments WHERE slug='radiology'),'Obstetric and general ultrasound examinations.','Mon–Fri','8:00–17:00',false,true),
  ('opd-pharmacy','OPD Pharmacy',(SELECT id FROM departments WHERE slug='pharmacy'),'Prescription dispensing for outpatients.','Mon–Fri','8:00–17:00',false,false),
  ('emergency-pharmacy','Emergency Pharmacy',(SELECT id FROM departments WHERE slug='pharmacy'),'24-hour dispensing for emergency cases.','Every day','24 hours',true,false);
-
-INSERT INTO services (slug, name, department_id, description, available_days, working_hours, location, emergency, bookable) VALUES
- ('yellow-fever-vaccination','Yellow Fever Vaccination',(SELECT id FROM departments WHERE slug='opd'),'Yellow fever vaccination and travel-health service. Request an appointment at step 03.','Mon–Fri','8:00–17:00',NULL,false,true),
- ('general-surgery','General Surgery',(SELECT id FROM departments WHERE slug='surgery'),'Assessment and specialist surgical care for a broad range of conditions. Procedures are arranged after clinical assessment.','Mon–Fri','8:00–17:00','Surgical block',false,true),
- ('pediatric-surgery','Pediatric Surgery',(SELECT id FROM departments WHERE slug='surgery'),'Specialist surgical assessment and care for infants, children and adolescents.','Mon–Fri','8:00–17:00','Surgical block',false,true),
- ('orthopedic-surgery','Orthopedic Surgery',(SELECT id FROM departments WHERE slug='surgery'),'Surgical assessment and treatment of bone, joint and musculoskeletal conditions.','Mon–Fri','8:00–17:00','Surgical block',false,true),
- ('obstetrics-gynecology-surgery','Obstetrics and Gynecology Surgery',(SELECT id FROM departments WHERE slug='surgery'),'Specialist surgical care related to obstetric and gynecologic conditions.','Mon–Fri','8:00–17:00','Surgical block',false,true),
- ('ophthalmic-surgery','Ophthalmic Surgery',(SELECT id FROM departments WHERE slug='surgery'),'Surgical assessment and treatment for eye conditions.','Mon–Fri','8:00–17:00','Surgical block',false,true),
- ('ent-surgery','ENT Surgery',(SELECT id FROM departments WHERE slug='surgery'),'Surgical assessment and treatment for ear, nose and throat conditions.','Mon–Fri','8:00–17:00','Surgical block',false,true),
- ('urology-surgery','Urology Surgery',(SELECT id FROM departments WHERE slug='surgery'),'Surgical assessment and treatment of urinary tract and male reproductive system conditions.','Mon–Fri','8:00–17:00','Surgical block',false,true),
- ('oral-maxillofacial-surgery','Oral and Maxillofacial Surgery',(SELECT id FROM departments WHERE slug='surgery'),'Surgical assessment and care for conditions involving the mouth, jaw and face.','Mon–Fri','8:00–17:00','Surgical block',false,true),
- ('breast-endocrine-surgery','Breast and Endocrine Surgery',(SELECT id FROM departments WHERE slug='surgery'),'Surgical assessment and care for breast, thyroid and other endocrine-related conditions.','Mon–Fri','8:00–17:00','Surgical block',false,true)
-ON CONFLICT (slug) DO NOTHING;
 
 INSERT INTO news_categories (slug, name) VALUES
  ('latest-news','Latest News'),('notices','Notices'),('press-releases','Press Releases'),
@@ -109,7 +97,7 @@ INSERT INTO hospital_settings (key, value, description) VALUES
  ('phone_main','046 221 1661','Main phone line'),
  ('phone_emergency','046 221 1661','Emergency phone (update with dedicated line when assigned)'),
  ('email_public','','Public email (configure)'),
- ('working_hours','Mon–Fri 8:00–17:00 · Emergency 24/7','Working hours'),
+ ('working_hours','Mon–Sun 8:00–17:00 · Emergency 24/7','Working hours'),
  ('stat_opd_attendances','183759','OPD attendances (latest reporting year)'),
  ('stat_emergency_visits','39253','Emergency visits (same year)'),
  ('stat_ipd_admissions','4810','Inpatient admissions (same year)'),
@@ -117,7 +105,6 @@ INSERT INTO hospital_settings (key, value, description) VALUES
  ('stat_health_professionals','461','Healthcare professionals'),
  ('stat_years_of_service','65','Years of service, 1954–2019 E.C. (Ethiopian calendar)'),
  ('stat_departments','12','Medical departments'),
- ('stat_emergency_availability','24/7','Emergency availability shown in homepage impact statistics'),
  ('map_lat','7.0621','Map latitude (Hawassa)'),
  ('map_lng','38.4764','Map longitude (Hawassa)'),
  ('facebook_url','','Facebook page URL'),

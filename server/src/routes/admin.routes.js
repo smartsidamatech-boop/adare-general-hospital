@@ -23,10 +23,10 @@ adminRouter.get('/dashboard', requireRole('receptionist', 'doctor', 'nurse', 'fi
         (SELECT coalesce(sum(amount),0) FROM payments WHERE status='SUCCESSFUL' AND created_at::date = CURRENT_DATE) AS today_revenue,
         (SELECT count(*) FROM payments WHERE status='PENDING') AS pending_payments,
         (SELECT count(*) FROM contact_messages WHERE NOT is_read) AS unread_messages`),
-      q(`SELECT created_at::date AS day, count(*) c FROM appointments WHERE created_at > CURRENT_TIMESTAMP - INTERVAL '14 days' GROUP BY 1 ORDER BY 1`),
+      q(`SELECT created_at::date AS day, count(*) c FROM appointments WHERE created_at > now() - interval '14 days' GROUP BY 1 ORDER BY 1`),
       q(`SELECT status, count(*) c FROM appointments GROUP BY status`),
-      q(`SELECT created_at::date AS day, count(*) c FROM patients WHERE created_at > CURRENT_TIMESTAMP - INTERVAL '14 days' GROUP BY 1 ORDER BY 1`),
-      q(`SELECT created_at::date AS day, coalesce(sum(amount) FILTER (WHERE status='SUCCESSFUL'),0) v FROM payments WHERE created_at > CURRENT_TIMESTAMP - INTERVAL '14 days' GROUP BY 1 ORDER BY 1`),
+      q(`SELECT created_at::date AS day, count(*) c FROM patients WHERE created_at > now() - interval '14 days' GROUP BY 1 ORDER BY 1`),
+      q(`SELECT created_at::date AS day, coalesce(sum(amount) FILTER (WHERE status='SUCCESSFUL'),0) v FROM payments WHERE created_at > now() - interval '14 days' GROUP BY 1 ORDER BY 1`),
       q(`SELECT a.reference, a.patient_name, d.name AS department, a.preferred_date, a.status, a.created_at
          FROM appointments a LEFT JOIN departments d ON d.id=a.department_id ORDER BY a.created_at DESC LIMIT 10`),
     ]);
@@ -38,7 +38,7 @@ adminRouter.get('/dashboard', requireRole('receptionist', 'doctor', 'nurse', 'fi
 
 // ---------- internal systems (staff-only LAN links) ----------
 adminRouter.get('/internal-systems', wrap(async (_req, res) => {
-  const rows = (await q(`SELECT key, value FROM hospital_settings WHERE key LIKE 'internal\\_%' ESCAPE '\\'`)).rows;
+  const rows = (await q(`SELECT key, value FROM hospital_settings WHERE key LIKE 'internal\\_%'`)).rows;
   const map = Object.fromEntries(rows.map(r => [r.key, r.value]));
   const systems = [
     { name: 'Dagu 2.0', url: map.internal_dagu_url, note: 'Supply chain / logistics' },
@@ -157,7 +157,7 @@ adminRouter.post('/vaccine-stock/transfers', requireRole('pharmacy'), validate(v
   const { stock_receipt_id: receiptId, unit_name: unitName, quantity, notes } = req.body;
   const transfer = await tx(async (client) => {
     const receipt = (await client.query(
-      'SELECT id, vaccine_name, batch_number, expiry_date FROM vaccine_stock_receipts WHERE id=$1',
+      'SELECT id, vaccine_name, batch_number, expiry_date FROM vaccine_stock_receipts WHERE id=$1 FOR UPDATE',
       [receiptId])).rows[0];
     if (!receipt) throw fail(404, 'NOT_FOUND', 'Vaccine stock batch not found.');
     if (String(receipt.expiry_date).slice(0, 10) < new Date().toISOString().slice(0, 10)) {
@@ -182,34 +182,32 @@ adminRouter.post('/vaccine-stock/transfers', requireRole('pharmacy'), validate(v
 
 adminRouter.get('/reports/vaccine-stock', requireRole('pharmacy', 'finance'), wrap(async (_req, res) => {
   const [summary, batches, byUnit] = await Promise.all([
-    q(`SELECT r.vaccine_name, sum(r.quantity) AS total_received,
-              sum(r.quantity - coalesce(t.transferred,0)) AS central_on_hand,
-              sum(coalesce(t.transferred,0)) AS total_issued_to_units,
-              sum(coalesce(u.administered,0)) AS doses_administered,
-              sum(coalesce(u.wasted,0)) AS doses_wasted,
-              count(*) AS batch_count,
-              count(*) FILTER (WHERE r.expiry_date < CURRENT_DATE) AS expired_batches,
-              count(*) FILTER (WHERE r.expiry_date >= CURRENT_DATE AND r.expiry_date < CURRENT_DATE + INTERVAL '91 days') AS expiring_batches
+    q(`SELECT r.vaccine_name, sum(r.quantity)::bigint AS total_received,
+              sum(r.quantity - coalesce(t.transferred,0))::bigint AS central_on_hand,
+              sum(coalesce(t.transferred,0))::bigint AS total_issued_to_units,
+              sum(coalesce(u.administered,0))::bigint AS doses_administered,
+              sum(coalesce(u.wasted,0))::bigint AS doses_wasted,
+              count(*)::int AS batch_count,
+              count(*) FILTER (WHERE r.expiry_date < CURRENT_DATE)::int AS expired_batches,
+              count(*) FILTER (WHERE r.expiry_date >= CURRENT_DATE AND r.expiry_date < CURRENT_DATE + 91)::int AS expiring_batches
        FROM vaccine_stock_receipts r
-       LEFT JOIN (SELECT stock_receipt_id, sum(quantity) AS transferred FROM vaccine_stock_transfers GROUP BY stock_receipt_id) t ON t.stock_receipt_id=r.id
-       LEFT JOIN (SELECT stock_receipt_id,
-                         sum(quantity) FILTER (WHERE usage_type='ADMINISTERED') AS administered,
-                         sum(quantity) FILTER (WHERE usage_type='WASTED') AS wasted
-                  FROM vaccine_stock_usages GROUP BY stock_receipt_id) u ON u.stock_receipt_id=r.id
+       LEFT JOIN LATERAL (SELECT sum(quantity) AS transferred FROM vaccine_stock_transfers WHERE stock_receipt_id=r.id) t ON true
+       LEFT JOIN LATERAL (SELECT sum(quantity) FILTER (WHERE usage_type='ADMINISTERED') AS administered,
+                                  sum(quantity) FILTER (WHERE usage_type='WASTED') AS wasted
+                          FROM vaccine_stock_usages WHERE stock_receipt_id=r.id) u ON true
        GROUP BY r.vaccine_name ORDER BY r.vaccine_name`),
     q(`SELECT r.id AS stock_receipt_id, r.vaccine_name, r.batch_number, r.manufacturer, r.quantity AS total_received,
               r.quantity - coalesce(t.transferred,0) AS central_on_hand, r.expiry_date, r.received_on,
               coalesce(t.transferred,0) AS total_issued_to_units,
               coalesce(u.administered,0) AS doses_administered, coalesce(u.wasted,0) AS doses_wasted,
               CASE WHEN r.expiry_date < CURRENT_DATE THEN 'EXPIRED'
-                   WHEN r.expiry_date < CURRENT_DATE + INTERVAL '91 days' THEN 'EXPIRING'
+                   WHEN r.expiry_date < CURRENT_DATE + 91 THEN 'EXPIRING'
                    ELSE 'IN_STOCK' END AS status
        FROM vaccine_stock_receipts r
-       LEFT JOIN (SELECT stock_receipt_id, sum(quantity) AS transferred FROM vaccine_stock_transfers GROUP BY stock_receipt_id) t ON t.stock_receipt_id=r.id
-       LEFT JOIN (SELECT stock_receipt_id,
-                         sum(quantity) FILTER (WHERE usage_type='ADMINISTERED') AS administered,
-                         sum(quantity) FILTER (WHERE usage_type='WASTED') AS wasted
-                  FROM vaccine_stock_usages GROUP BY stock_receipt_id) u ON u.stock_receipt_id=r.id
+       LEFT JOIN LATERAL (SELECT sum(quantity) AS transferred FROM vaccine_stock_transfers WHERE stock_receipt_id=r.id) t ON true
+       LEFT JOIN LATERAL (SELECT sum(quantity) FILTER (WHERE usage_type='ADMINISTERED') AS administered,
+                                  sum(quantity) FILTER (WHERE usage_type='WASTED') AS wasted
+                          FROM vaccine_stock_usages WHERE stock_receipt_id=r.id) u ON true
        ORDER BY r.expiry_date, r.vaccine_name, r.batch_number`),
     q(`WITH issued AS (
          SELECT stock_receipt_id, unit_name, sum(quantity) AS quantity
@@ -220,10 +218,10 @@ adminRouter.get('/reports/vaccine-stock', requireRole('pharmacy', 'finance'), wr
                 sum(quantity) FILTER (WHERE usage_type='WASTED') AS wasted
          FROM vaccine_stock_usages GROUP BY stock_receipt_id, unit_name
        )
-       SELECT i.unit_name, r.vaccine_name, sum(i.quantity) AS issued,
-              sum(i.quantity - coalesce(u.administered,0) - coalesce(u.wasted,0)) AS on_hand,
-              sum(coalesce(u.administered,0)) AS doses_administered,
-              sum(coalesce(u.wasted,0)) AS doses_wasted
+       SELECT i.unit_name, r.vaccine_name, sum(i.quantity)::bigint AS issued,
+              sum(i.quantity - coalesce(u.administered,0) - coalesce(u.wasted,0))::bigint AS on_hand,
+              sum(coalesce(u.administered,0))::bigint AS doses_administered,
+              sum(coalesce(u.wasted,0))::bigint AS doses_wasted
        FROM issued i JOIN vaccine_stock_receipts r ON r.id=i.stock_receipt_id
        LEFT JOIN used u ON u.stock_receipt_id=i.stock_receipt_id AND u.unit_name=i.unit_name
        GROUP BY i.unit_name, r.vaccine_name ORDER BY i.unit_name, r.vaccine_name`),
@@ -239,17 +237,21 @@ adminRouter.get('/nursing/daily-reports', wrap(async (req, res) => {
   if (!isValidDate(date)) throw fail(422, 'VALIDATION', 'Enter a valid report date.');
   const rows = (await q(
     `SELECT r.*, u.full_name AS submitted_by_name, s.vaccine_name, s.batch_number,
-            coalesce((SELECT sum(quantity) FROM vaccine_stock_usages
-                      WHERE usage_type='ADMINISTERED' AND created_at::date=r.report_date AND unit_name=r.unit_name), 0) AS doses_administered
+            coalesce(v.doses_administered,0)::int AS doses_administered
      FROM nursing_daily_reports r
      JOIN users u ON u.id=r.submitted_by
      LEFT JOIN vaccine_stock_receipts s ON s.id=r.waste_stock_receipt_id
+     LEFT JOIN LATERAL (
+       SELECT sum(quantity) AS doses_administered
+       FROM vaccine_stock_usages
+       WHERE usage_type='ADMINISTERED' AND created_at::date=r.report_date AND unit_name=r.unit_name
+     ) v ON true
      WHERE r.report_date=$1 ORDER BY r.created_at DESC`, [date])).rows;
   const stock = (await q(
     `SELECT r.id AS stock_receipt_id, r.vaccine_name, r.batch_number, r.expiry_date,
-            t.unit_name, sum(t.quantity)
+            t.unit_name, sum(t.quantity)::int
               - coalesce((SELECT sum(u.quantity) FROM vaccine_stock_usages u
-                          WHERE u.stock_receipt_id=r.id AND u.unit_name=t.unit_name),0) AS available
+                          WHERE u.stock_receipt_id=r.id AND u.unit_name=t.unit_name),0)::int AS available
      FROM vaccine_stock_transfers t
      JOIN vaccine_stock_receipts r ON r.id=t.stock_receipt_id
      WHERE r.expiry_date >= CURRENT_DATE
@@ -300,7 +302,7 @@ adminRouter.post('/nursing/daily-reports', validate(nursingReportSchema), wrap(a
     let receipt = null;
     if (b.doses_wasted > 0) {
       receipt = (await client.query(
-        'SELECT id, vaccine_name, batch_number FROM vaccine_stock_receipts WHERE id=$1',
+        'SELECT id, vaccine_name, batch_number FROM vaccine_stock_receipts WHERE id=$1 FOR UPDATE',
         [b.waste_stock_receipt_id])).rows[0];
       if (!receipt) throw fail(404, 'NOT_FOUND', 'Vaccine stock batch not found.');
       const available = Number((await client.query(
@@ -337,10 +339,13 @@ adminRouter.post('/nursing/daily-reports/:id/dhis2', wrap(async (req, res) => {
     throw fail(403, 'FORBIDDEN', 'You do not have permission to submit nursing reports to DHIS2.');
   }
   const report = await one(
-    `SELECT r.*,
-            coalesce((SELECT sum(quantity) FROM vaccine_stock_usages
-                      WHERE usage_type='ADMINISTERED' AND created_at::date=r.report_date AND unit_name=r.unit_name), 0) AS doses_administered
+    `SELECT r.*, coalesce(v.doses_administered,0)::int AS doses_administered
      FROM nursing_daily_reports r
+     LEFT JOIN LATERAL (
+       SELECT sum(quantity) AS doses_administered
+       FROM vaccine_stock_usages
+       WHERE usage_type='ADMINISTERED' AND created_at::date=r.report_date AND unit_name=r.unit_name
+     ) v ON true
      WHERE r.id=$1`, [Number(req.params.id)]);
   if (!report) throw fail(404, 'NOT_FOUND', 'Nursing daily report not found.');
   const dataElements = config.dhis2DataElements;
@@ -485,9 +490,6 @@ adminRouter.patch('/users/:id', requireRole(), validate(userPatchSchema), wrap(a
   const id = Number(req.params.id);
   const target = await one('SELECT u.*, r.code AS role_code FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=$1', [id]);
   if (!target) throw fail(404, 'NOT_FOUND', 'User not found.');
-  if (req.user.role !== 'super_admin' && (target.role_code === 'super_admin' || req.body.role === 'super_admin')) {
-    throw fail(403, 'FORBIDDEN', 'Only a super administrator can manage super administrator accounts.');
-  }
   const { action } = req.body;
   if (action === 'disable') {
     if (id === req.user.id) throw fail(422, 'VALIDATION', 'You cannot deactivate your own account.');
@@ -602,48 +604,28 @@ adminRouter.patch('/news/:id', requireRole('content_manager'), validate(newsSche
 }));
 
 // ---------- settings CMS ----------
-adminRouter.get('/settings', requireRole(), wrap(async (_req, res) => {
+adminRouter.get('/settings', requireRole('content_manager'), wrap(async (_req, res) => {
   const rows = (await q('SELECT key, value, description, updated_at FROM hospital_settings ORDER BY key')).rows;
   ok(res, { settings: rows }, 'Settings');
 }));
 adminRouter.patch('/settings', requireRole(), validate(z.object({
   key: z.string().min(2).max(80), value: z.string().max(4000),
-}).superRefine(({ key, value }, context) => {
-  const invalid = (message) => context.addIssue({ code: 'custom', path: ['value'], message });
-  if (key === 'site_heartbeat') {
-    if (!['true', 'false'].includes(value)) invalid('Heartbeat setting must be true or false.');
-    return;
-  }
-  if (['stat_years_of_service', 'stat_departments', 'stat_health_professionals', 'stat_opd_attendances', 'stat_emergency_visits'].includes(key)) {
-    if (!/^\d{1,15}$/.test(value)) invalid('Statistics must be non-negative whole numbers.');
-    return;
-  }
-  if (key === 'stat_emergency_availability') {
-    if (value.trim().length === 0 || value.length > 40 || /[\r\n]/.test(value)) {
-      invalid('Emergency availability must be 1–40 characters on one line.');
-    }
-    return;
-  }
-  if (key !== 'internal_fullanke_url') return;
+}).refine(({ key, value }) => {
+  if (key === 'site_heartbeat') return ['true', 'false'].includes(value);
+  if (key !== 'internal_fullanke_url') return true;
   try {
     const url = new URL(value);
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
-      invalid('Fullanke URL must use HTTP or HTTPS and point to a private IPv4 address.');
-      return;
-    }
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return false;
     const parts = url.hostname.split('.').map(Number);
-    if (parts.length !== 4 || parts.some(part => !Number.isInteger(part) || part < 0 || part > 255)) {
-      invalid('Fullanke URL must use HTTP or HTTPS and point to a private IPv4 address.');
-      return;
-    }
-    if (!(parts[0] === 10
+    if (parts.length !== 4 || parts.some(part => !Number.isInteger(part) || part < 0 || part > 255)) return false;
+    return parts[0] === 10
       || (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31)
-      || (parts[0] === 192 && parts[1] === 168))) {
-      invalid('Fullanke URL must use HTTP or HTTPS and point to a private IPv4 address.');
-    }
+      || (parts[0] === 192 && parts[1] === 168);
   } catch {
-    invalid('Fullanke URL must use HTTP or HTTPS and point to a private IPv4 address.');
+    return false;
   }
+}, {
+  message: 'Fullanke URL must use HTTP or HTTPS and point to a private IPv4 address.',
 })), wrap(async (req, res) => {
   if (req.body.key === 'site_heartbeat') {
     await q(
@@ -673,9 +655,9 @@ adminRouter.post('/contact-messages/:id/read', requireRole('content_manager'), w
 adminRouter.get('/audit', requireRole(), wrap(async (req, res) => {
   const params = []; const where = ['1=1'];
   if (req.query.action) { params.push(String(req.query.action).toUpperCase()); where.push(`action = $${params.length}`); }
-  if (req.query.user) { params.push(`%${req.query.user}%`); where.push(`actor LIKE $${params.length}`); }
-  if (req.query.from) { params.push(req.query.from); where.push(`created_at::date >= $${params.length}::date`); }
-  if (req.query.to) { params.push(req.query.to); where.push(`created_at::date <= $${params.length}::date`); }
+  if (req.query.user) { params.push(`%${req.query.user}%`); where.push(`actor ILIKE $${params.length}`); }
+  if (req.query.from) { params.push(req.query.from); where.push(`created_at::date >= $${params.length}`); }
+  if (req.query.to) { params.push(req.query.to); where.push(`created_at::date <= $${params.length}`); }
   const rows = (await q(
     `SELECT id, actor, role_code, action, entity, entity_id, result, detail, ip, created_at
      FROM audit_logs WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT 200`, params)).rows;
@@ -687,11 +669,11 @@ adminRouter.get('/reports/appointments', requireRole('finance', 'receptionist'),
   const from = req.query.from || new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
   const to = req.query.to || new Date().toISOString().slice(0, 10);
   const [byDay, byDept, byStatus, cancellations] = await Promise.all([
-    q(`SELECT created_at::date AS day, count(*) c FROM appointments WHERE created_at::date BETWEEN $1::date AND $2::date GROUP BY 1 ORDER BY 1`, [from, to]),
+    q(`SELECT created_at::date AS day, count(*) c FROM appointments WHERE created_at::date BETWEEN $1 AND $2 GROUP BY 1 ORDER BY 1`, [from, to]),
     q(`SELECT coalesce(d.name,'Unassigned') AS department, count(*) c FROM appointments a LEFT JOIN departments d ON d.id=a.department_id
-       WHERE date(a.created_at) BETWEEN $1 AND $2 GROUP BY 1 ORDER BY c DESC`, [from, to]),
-    q(`SELECT status, count(*) c FROM appointments WHERE created_at::date BETWEEN $1::date AND $2::date GROUP BY 1`, [from, to]),
-    one(`SELECT count(*) c FROM appointments WHERE status IN ('CANCELLED','NO_SHOW') AND created_at::date BETWEEN $1::date AND $2::date`, [from, to]),
+       WHERE a.created_at::date BETWEEN $1 AND $2 GROUP BY 1 ORDER BY c DESC`, [from, to]),
+    q(`SELECT status, count(*) c FROM appointments WHERE created_at::date BETWEEN $1 AND $2 GROUP BY 1`, [from, to]),
+    one(`SELECT count(*) c FROM appointments WHERE status IN ('CANCELLED','NO_SHOW') AND created_at::date BETWEEN $1 AND $2`, [from, to]),
   ]);
   ok(res, { from, to, by_day: byDay.rows, by_department: byDept.rows, by_status: byStatus.rows, cancellations: Number(cancellations.c) }, 'Report');
 }));

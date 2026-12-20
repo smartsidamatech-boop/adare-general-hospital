@@ -52,7 +52,6 @@ export default function App() {
             <Route path="/terms" element={<PolicyPage kind="terms" />} />
             <Route path="*" element={<NotFound />} />
           </Route>
-          <Route path="/admin/login" element={<StaffPage />} />
           <Route path="/staff/*" element={<StaffPage />} />
         </Routes>
       </Suspense>

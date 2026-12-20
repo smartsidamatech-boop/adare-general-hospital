@@ -1,6 +1,6 @@
 // Real appointment booking (spec §9): validate → API → PostgreSQL →
 // reference number → PENDING → receptionist dashboard. No fake success.
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { get, post } from '../lib/api.js';
 import { ETHIOPIAN_MONTHS, formatEthiopianDate, getEthiopianDate, getEthiopianMonthDays } from '../lib/ethiopianCalendar.js';
@@ -25,7 +25,6 @@ export default function Appointment() {
   const [passportPreview, setPassportPreview] = useState('');
   const [ethiopianDate, setEthiopianDate] = useState({ year: '', month: '', day: '' });
   const [status, setStatus] = useState({ reference: '', phone: '', result: null, error: '' });
-  const yellowFeverSectionRef = useRef(null);
 
   useEffect(() => {
     document.title = 'Book an Appointment — Adare General Hospital';
@@ -41,17 +40,6 @@ export default function Appointment() {
   const yellowFeverService = services.find(s => s.slug === 'yellow-fever-vaccination');
   const isYellowFeverVisit = form.yellow_fever_vaccination ||
     (form.service_id && yellowFeverService && Number(form.service_id) === Number(yellowFeverService.id));
-
-  useEffect(() => {
-    if (!isYellowFeverVisit || window.location.hash !== '#yellow-fever-vaccination') return undefined;
-    const frame = requestAnimationFrame(() => {
-      const section = yellowFeverSectionRef.current;
-      if (!section) return;
-      section.focus({ preventScroll: true });
-      section.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [isYellowFeverVisit]);
 
   const handleYellowFeverToggle = (e) => {
     const checked = e.target.checked;
@@ -263,17 +251,11 @@ export default function Appointment() {
             <select id="ap-time" value={form.preferred_time} onChange={set('preferred_time')} required={isYellowFeverVisit}>
               <option value="">Any time</option><option>Morning</option><option>Afternoon</option>
             </select></div>
-          <div
-            id="yellow-fever-vaccination"
-            ref={yellowFeverSectionRef}
-            className="yellow-fever-special-card full"
-            tabIndex={-1}
-            aria-labelledby="yellow-fever-title"
-          >
+          <div className="yellow-fever-special-card full">
             <div className="yellow-fever-special-header">
               <span className="appointment-section-number">03</span>
               <div>
-                <h3 id="yellow-fever-title">Yellow fever vaccination</h3>
+                <h3>Yellow fever vaccination</h3>
                 <span>Bring your passport, be available, and receive the vaccine plus the yellow card certificate.</span>
               </div>
             </div>

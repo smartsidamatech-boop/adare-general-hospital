@@ -3,7 +3,6 @@
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { pool } from '../src/db.js';
-import { validateConfig } from '../src/config.js';
 
 const [username, fullName, passwordArg] = process.argv.slice(2);
 if (!username || !fullName) {
@@ -12,7 +11,6 @@ if (!username || !fullName) {
 }
 const password = passwordArg || crypto.randomBytes(9).toString('hex');
 if (password.length < 10) { console.error('Password must be at least 10 characters.'); process.exit(1); }
-validateConfig();
 
 const exists = await pool.query('SELECT id FROM users WHERE username=$1', [username]);
 if (exists.rowCount) { console.error(`User ${username} already exists.`); process.exit(1); }

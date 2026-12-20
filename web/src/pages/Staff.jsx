@@ -1,8 +1,7 @@
 // Staff application: receptionist queue (real-time SSE), patients, payments,
 // news CMS, users, audit, reports — role-aware navigation, server-enforced RBAC.
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
-import { api, get, post, patch, auth, connectEvents } from '../lib/api.js';
+import { api, get, post, patch, auth, connectEvents, tryRefresh } from '../lib/api.js';
 import HRCredentialsView from '../components/HRCredentialsView.jsx';
 
 const NAV = [
@@ -35,9 +34,13 @@ function Toasts({ items }) {
 function Login({ onDone }) {
   const [f, setF] = useState({ username: '', password: '' });
   const [state, setState] = useState({ busy: false, error: '' });
-  const [showPassword, setShowPassword] = useState(false);
-  const [recoveryMode, setRecoveryMode] = useState(false);
-  const [recoveryState, setRecoveryState] = useState({ busy: false, error: '', message: '' });
+  const [demoRoles, setDemoRoles] = useState([]);
+  const [demoBusy, setDemoBusy] = useState('');
+
+  useEffect(() => {
+    // demo roles exist only while DEMO_MODE is enabled on the server
+    get('/auth/demo-roles').then(d => setDemoRoles(d.roles || [])).catch(() => setDemoRoles([]));
+  }, []);
 
   const finish = (d) => {
     auth.set(d);
@@ -47,178 +50,86 @@ function Login({ onDone }) {
   const submit = async (e) => {
     e.preventDefault();
     setState({ busy: true, error: '' });
-    try { finish(await post('/auth/login', { ...f, username: f.username.trim() })); }
-    catch (err) {
-      setState({
-        busy: false,
-        error: err instanceof TypeError && /fetch/i.test(err.message)
-          ? 'Unable to reach the login service. Check your connection and try again.'
-          : err.message,
-      });
-    }
+    try { finish(await post('/auth/login', f)); }
+    catch (err) { setState({ busy: false, error: err.message }); }
   };
-  const requestReset = async (e) => {
-    e.preventDefault();
-    setRecoveryState({ busy: true, error: '', message: '' });
-    try {
-      const result = await post('/auth/password-reset/request', {});
-      setRecoveryState({ busy: false, error: '', message: result.message });
-    } catch (err) {
-      setRecoveryState({ busy: false, error: err.message, message: '' });
-    }
+  const demoLogin = async (key) => {
+    setDemoBusy(key); setState(s => ({ ...s, error: '' }));
+    try { finish(await post('/auth/demo-login', { key })); }
+    catch (err) { setState(s => ({ ...s, error: err.message })); setDemoBusy(''); }
   };
+
+  const ICONS = { super_admin: '🛡', director: '📊', surgeon: '🩺', internist: '🩻',
+    reception: '🗓', pharmacist: '💊', labtech: '🔬', cashier: '₵', patient: '👤' };
 
   return (
-    <main className="staff-login">
-      <div className="staff-login__top">
-        <a className="staff-login__brand" href="/" aria-label="Adare General Hospital home">
-          <img src="/logo-192.png" alt="" width="44" height="44" />
-          <span>ADARE <small>GENERAL HOSPITAL</small></span>
-        </a>
-        <a className="staff-login__home" href="/">← Public website</a>
-      </div>
-      <div className="staff-login__layout">
-        <section className="staff-login__intro" aria-labelledby="staff-login-title">
-          <span className="staff-login__eyebrow">ADMIN &amp; STAFF PORTAL</span>
-          <h1 id="staff-login-title">Your hospital, working as one.</h1>
-          <p>A secure workspace for hospital administrators and staff to manage care, people and daily operations.</p>
-          <div className="staff-login__capabilities" aria-label="Portal areas">
-            <span>Administration</span><span>Clinical teams</span><span>Hospital operations</span>
-          </div>
-          <div className="staff-login__trust">
-            <span aria-hidden="true">✓</span>
-            <div><strong>Authorized access only</strong><small>Sign-in activity is recorded for security.</small></div>
-          </div>
-        </section>
+    <div style={{ minHeight: '100vh', background: 'linear-gradient(135deg, var(--navy-deep), var(--navy))', padding: '34px 18px' }}>
+      <div style={{ maxWidth: 980, margin: '0 auto' }}>
+        <div style={{ textAlign: 'center', color: '#fff', marginBottom: 26 }}>
+          <img src="/logo-192.png" alt="Adare General Hospital logo" width="64" height="64"
+            style={{ borderRadius: '50%', background: '#fff', border: '3px solid var(--ochre)', margin: '0 auto 12px', display: 'block' }} />
+          <h1 style={{ fontSize: 'clamp(22px,3.4vw,30px)' }}>Adare General Hospital Portal</h1>
+          <p style={{ color: '#C9D6E2', fontSize: 15, marginTop: 4 }}>Role Authentication &amp; Staff Workplace Access</p>
+        </div>
 
-        <div className="staff-login__content">
-          {recoveryMode ? (
-            <form onSubmit={requestReset} className="staff-login__card">
-              <div className="staff-login__card-mark" aria-hidden="true">✦</div>
-              <span className="staff-login__card-kicker">ACCOUNT RECOVERY</span>
-              <h2>Reset administrator password</h2>
-              <p className="muted staff-login__hint">Send a one-time reset link to the configured administrator recovery email.</p>
-              {recoveryState.error && <div className="alert error staff-login__error" role="alert">{recoveryState.error}</div>}
-              {recoveryState.message && <div className="alert success" role="status">{recoveryState.message}</div>}
-              <button className="btn btn-primary staff-login__submit" disabled={recoveryState.busy}>
-                {recoveryState.busy ? 'Sending…' : 'Send reset link'} <span aria-hidden="true">→</span>
-              </button>
-              <button type="button" className="btn btn-ghost staff-login__submit"
-                onClick={() => setRecoveryMode(false)} disabled={recoveryState.busy}>
-                Back to sign in
-              </button>
-            </form>
-          ) : (
-          <>
-          {state.error && <div className="alert error staff-login__error" role="alert">{state.error}</div>}
-          <form onSubmit={submit} className="staff-login__card">
-            <div className="staff-login__card-mark" aria-hidden="true">✦</div>
-            <span className="staff-login__card-kicker">SECURE WORKPLACE ACCESS</span>
-            <h2>Welcome back</h2>
-            <p className="muted staff-login__hint">Sign in with your hospital account to open your dashboard.</p>
-            <div className="field">
-              <label htmlFor="s-user">Username or email</label>
-              <input id="s-user" type="text" required minLength={2} maxLength={150} disabled={state.busy} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="Enter your hospital username" value={f.username} onChange={e => setF(v => ({ ...v, username: e.target.value }))} />
-            </div>
-            <div className="field">
-              <label htmlFor="s-pass">Password</label>
-              <div className="staff-login__password">
-                <input id="s-pass" required maxLength={200} disabled={state.busy} type={showPassword ? 'text' : 'password'} autoComplete="current-password" value={f.password} onChange={e => setF(v => ({ ...v, password: e.target.value }))} />
-                <button type="button" className="staff-login__password-toggle" disabled={state.busy} aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword} onClick={() => setShowPassword(value => !value)}>
-                  {showPassword ? 'Hide' : 'Show'}
+        {state.error && <div className="alert error" role="alert" style={{ maxWidth: 640, margin: '0 auto 16px' }}>{state.error}</div>}
+
+        {demoRoles.length > 0 && (
+          <div style={{ background: 'rgba(255,255,255,.06)', border: '1px solid rgba(255,255,255,.18)', borderRadius: 14, padding: '20px 20px 14px', marginBottom: 24 }}>
+            <p className="mono" style={{ fontSize: 11, letterSpacing: '.14em', textTransform: 'uppercase', color: 'var(--ochre)', fontWeight: 700 }}>
+              ⚡ Instant One-Click Demo Role Login (Testing Suite)
+            </p>
+            <p style={{ color: '#9FB2C1', fontSize: 12.5, margin: '4px 0 14px' }}>
+              Demo mode is for evaluation only — disabled automatically in production. Every demo session is audited.
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 10 }}>
+              {demoRoles.map(r => (
+                <button key={r.key} onClick={() => demoLogin(r.key)} disabled={!!demoBusy}
+                  style={{
+                    textAlign: 'start', padding: '13px 14px', borderRadius: 10, cursor: 'pointer',
+                    background: demoBusy === r.key ? 'rgba(201,138,40,.25)' : 'rgba(255,255,255,.08)',
+                    border: '1px solid rgba(255,255,255,.22)', color: '#fff',
+                    opacity: demoBusy && demoBusy !== r.key ? .5 : 1, transition: 'background .15s',
+                  }}>
+                  <span style={{ fontSize: 18 }}>{ICONS[r.key] || '⚕'}</span>
+                  <strong style={{ display: 'block', fontSize: 14.5, margin: '4px 0 2px' }}>
+                    {demoBusy === r.key ? 'Signing in…' : r.label}
+                  </strong>
+                  <span style={{ fontSize: 12, color: '#B9C8D6' }}>{r.desc}</span>
                 </button>
-              </div>
+              ))}
             </div>
-            <button className="btn btn-primary staff-login__submit" disabled={state.busy}>
-              {state.busy ? 'Signing in…' : 'Sign in securely'} <span aria-hidden="true">→</span>
-            </button>
-            <button type="button" className="btn btn-ghost staff-login__submit"
-              onClick={() => { setRecoveryMode(true); setRecoveryState({ busy: false, error: '', message: '' }); }}>
-              Forgot password?
-            </button>
-            <p className="staff-login__security"><span aria-hidden="true">▣</span> Your password is protected and never displayed.</p>
-          </form>
-          </>
-          )}
+          </div>
+        )}
 
-          <div className="staff-login__patient">
-            <div><strong>Here to manage your own care?</strong><p>Use the patient portal to book visits and follow your appointments.</p></div>
-            <a href="/portal">Patient sign in <span aria-hidden="true">→</span></a>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 18, maxWidth: 760, margin: '0 auto' }}>
+          <form onSubmit={submit} style={{ background: 'var(--surface)', borderRadius: 12, padding: '26px 24px', borderTop: '5px solid var(--red)' }}>
+            <h2 style={{ fontSize: 18, color: 'var(--navy)', marginBottom: 4 }}>Custom Login</h2>
+            <p className="muted" style={{ fontSize: 13, marginBottom: 14 }}>Staff username or patient phone/email. Every action is recorded in the audit log.</p>
+            <div className="field"><label htmlFor="s-user">Username / Phone / Email</label>
+              <input id="s-user" required autoComplete="username" value={f.username} onChange={e => setF(v => ({ ...v, username: e.target.value }))} /></div>
+            <div className="field"><label htmlFor="s-pass">Password</label>
+              <input id="s-pass" required type="password" autoComplete="current-password" value={f.password} onChange={e => setF(v => ({ ...v, password: e.target.value }))} /></div>
+            <button className="btn btn-primary" style={{ width: '100%' }} disabled={state.busy}>{state.busy ? 'Signing in…' : 'Sign in securely'}</button>
+          </form>
+          <div style={{ background: 'var(--surface)', borderRadius: 12, padding: '26px 24px', borderTop: '5px solid var(--ochre)' }}>
+            <h2 style={{ fontSize: 18, color: 'var(--navy)', marginBottom: 4 }}>Register Patient Account</h2>
+            <p className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
+              Patients create a free account with phone number, email address and password — then book appointments,
+              see prescriptions status and payment history in the portal.
+            </p>
+            <a className="btn btn-navy" style={{ width: '100%' }} href="/portal">Open patient registration →</a>
+            <p className="muted" style={{ fontSize: 12.5, marginTop: 12 }}>
+              Staff accounts are created by administrators only (Staff users view).
+            </p>
           </div>
         </div>
+
+        <p style={{ textAlign: 'center', marginTop: 20 }}>
+          <a href="/" style={{ color: '#C9D6E2', textDecoration: 'underline', fontSize: 13.5 }}>← Public website</a>
+        </p>
       </div>
-      <footer className="staff-login__footer">Adare General Hospital <span>·</span> Hawassa, Sidama Region, Ethiopia</footer>
-    </main>
-  );
-}
-
-function ResetPassword({ token }) {
-  const location = useLocation();
-  const navigate = useNavigate();
-  const [resetToken] = useState(token);
-  const [password, setPassword] = useState('');
-  const [confirmation, setConfirmation] = useState('');
-  const [state, setState] = useState({ busy: false, error: '', success: false });
-
-  useEffect(() => {
-    if (location.hash) navigate(location.pathname, { replace: true });
-  }, [location.hash, location.pathname, navigate]);
-
-  const submit = async (e) => {
-    e.preventDefault();
-    if (password !== confirmation) {
-      setState({ busy: false, error: 'The passwords do not match.', success: false });
-      return;
-    }
-    setState({ busy: true, error: '', success: false });
-    try {
-      await post('/auth/password-reset/confirm', { token: resetToken, password });
-      setState({ busy: false, error: '', success: true });
-    } catch (err) {
-      setState({ busy: false, error: err.message, success: false });
-    }
-  };
-
-  return (
-    <main className="staff-login">
-      <div className="staff-login__content" style={{ maxWidth: 520, margin: 'auto' }}>
-        <form onSubmit={submit} className="staff-login__card">
-          <div className="staff-login__card-mark" aria-hidden="true">✦</div>
-          <span className="staff-login__card-kicker">ACCOUNT RECOVERY</span>
-          <h2>Set a new administrator password</h2>
-          {state.error && <div className="alert error staff-login__error" role="alert">{state.error}</div>}
-          {state.success ? (
-            <>
-              <div className="alert success" role="status">Your password has been updated. You can now sign in.</div>
-              <button type="button" className="btn btn-primary staff-login__submit"
-                onClick={() => navigate('/staff', { replace: true })}>Return to sign in</button>
-            </>
-          ) : !resetToken ? (
-            <>
-              <div className="alert error" role="alert">This reset link is invalid or expired. Request a new one from the sign-in page.</div>
-              <button type="button" className="btn btn-outline staff-login__submit"
-                onClick={() => navigate('/staff', { replace: true })}>Back to sign in</button>
-            </>
-          ) : (
-            <>
-              <div className="field">
-                <label htmlFor="reset-password">New password</label>
-                <input id="reset-password" required type="password" autoComplete="new-password" minLength={10} maxLength={200}
-                  value={password} onChange={e => setPassword(e.target.value)} />
-              </div>
-              <div className="field">
-                <label htmlFor="reset-password-confirm">Confirm new password</label>
-                <input id="reset-password-confirm" required type="password" autoComplete="new-password" minLength={10} maxLength={200}
-                  value={confirmation} onChange={e => setConfirmation(e.target.value)} />
-              </div>
-              <button className="btn btn-primary staff-login__submit" disabled={state.busy}>
-                {state.busy ? 'Updating…' : 'Update password'}
-              </button>
-            </>
-          )}
-        </form>
-      </div>
-    </main>
+    </div>
   );
 }
 
@@ -698,7 +609,7 @@ function PaymentsView({ toast }) {
   const [rows, setRows] = useState(null);
   const [summary, setSummary] = useState(null);
   const [filters, setFilters] = useState({ status: '', method: '', q: '' });
-  const canViewDepositSlips = ['finance', 'hospital_admin', 'super_admin'].includes(auth.user?.role);
+  const canViewDepositSlips = auth.user?.role === 'finance';
   const load = useCallback(() => {
     const p = new URLSearchParams();
     Object.entries(filters).forEach(([k, v]) => v && p.set(k, v));
@@ -723,7 +634,7 @@ function PaymentsView({ toast }) {
         throw new Error(payload.error || `Could not retrieve the deposit slip (HTTP ${response.status}).`);
       }
       const url = URL.createObjectURL(await response.blob());
-      const filename = /filename="?([^";]+)"?/i.exec(response.headers.get('Content-Disposition') || '')?.[1]
+      const filename = /filename="?([^";]+)"?/i.exec(response.headers.get('Content-Disposition') || '')
         || `deposit-slip-${reference}`;
       const link = document.createElement('a');
       link.href = url; link.download = filename; link.click();
@@ -973,7 +884,6 @@ function LeadershipView({ toast }) {
 function UsersView({ toast }) {
   const [rows, setRows] = useState([]);
   const [form, setForm] = useState({ username: '', full_name: '', role: 'receptionist', password: '' });
-  const canCreateSuperAdmin = auth.user?.role === 'super_admin';
   const load = useCallback(() => get('/admin/users').then(d => setRows(d.users)).catch(e => toast(e.message)), [toast]);
   useEffect(() => { load(); }, [load]);
   const create = async (e) => {
@@ -1013,11 +923,9 @@ function UsersView({ toast }) {
           <div className="field"><label>Full name *</label><input required value={form.full_name} onChange={e => setForm(f => ({ ...f, full_name: e.target.value }))} /></div>
           <div className="field"><label>Role *</label>
             <select value={form.role} onChange={e => setForm(f => ({ ...f, role: e.target.value }))}>
-              {['receptionist', 'doctor', 'nurse', 'pharmacy', 'laboratory', 'finance', 'content_manager', 'hr_admin', 'hospital_admin',
-                ...(canCreateSuperAdmin ? ['super_admin'] : [])].map(r => <option key={r}>{r}</option>)}
+              {['receptionist', 'doctor', 'nurse', 'pharmacy', 'laboratory', 'finance', 'content_manager', 'hr_admin', 'hospital_admin'].map(r => <option key={r}>{r}</option>)}
             </select></div>
-          <div className="field"><label>Temp password * (min 10)</label><input type="password" autoComplete="new-password" required minLength={10} value={form.password} onChange={e => setForm(f => ({ ...f, password: e.target.value }))} /></div>
-          {form.role === 'super_admin' && <p className="muted full">Super administrator accounts have full system access. A super administrator must create this account.</p>}
+          <div className="field"><label>Temp password * (min 10)</label><input required minLength={10} value={form.password} onChange={e => setForm(f => ({ ...f, password: e.target.value }))} /></div>
           <div className="full"><button className="btn btn-primary btn-sm">Create user</button></div>
         </form>
       </div>
@@ -1110,7 +1018,7 @@ function ProcurementView({ toast }) {
   return <>
     <form className="panel" onSubmit={upload}>
       <h3>Upload tender / procurement document</h3>
-      <p className="muted" style={{ marginBottom: 14 }}>Finance verifies tender payments and bank deposit slips. A verified payment releases the document to that paid buyer.</p>
+      <p className="muted" style={{ marginBottom: 14 }}>Buyers must submit payment. Finance verifies it, then an administrator releases the file.</p>
       <div className="form-grid"><div className="field"><label htmlFor="td-title">Title</label><input id="td-title" required value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} /></div><div className="field"><label htmlFor="td-price">Price (ETB, optional)</label><input id="td-price" type="number" min="0.01" step="0.01" value={form.price} onChange={e => setForm({ ...form, price: e.target.value })} /></div><div className="field"><label htmlFor="td-deadline">Deadline</label><input id="td-deadline" type="datetime-local" value={form.deadline} onChange={e => setForm({ ...form, deadline: e.target.value })} /></div><div className="field"><label htmlFor="td-file">Tender file</label><input id="td-file" required type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.zip" onChange={e => setForm({ ...form, document: e.target.files?.[0] || null })} /></div></div>
       <div className="field"><label htmlFor="td-description">Description</label><textarea id="td-description" rows="3" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} /></div>
       <button className="btn btn-primary">Upload and publish</button>
@@ -1119,88 +1027,10 @@ function ProcurementView({ toast }) {
   </>;
 }
 
-const emptyDoctorForm = {
-  full_name: '', title: '', specialty: '', department_id: '',
-  qualifications: '', languages: 'Amharic, English',
-  working_days: 'Mon–Fri', working_hours: '8:00–17:00',
-  accepts_appointments: true, biography: '',
-};
-
 function DoctorImagesView({ toast }) {
   const [rows, setRows] = useState([]);
-  const [departments, setDepartments] = useState([]);
-  const [departmentError, setDepartmentError] = useState('');
-  const [formError, setFormError] = useState('');
-  const [creating, setCreating] = useState(false);
-  const [editingDoctorId, setEditingDoctorId] = useState(null);
-  const [deletingDoctorId, setDeletingDoctorId] = useState(null);
-  const [form, setForm] = useState({ ...emptyDoctorForm });
-  const canAddDoctor = ['hospital_admin', 'super_admin'].includes(auth.user?.role);
   const load = useCallback(() => get('/doctors').then(d => setRows(d.doctors || [])).catch(e => toast(e.message)), [toast]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => {
-    if (!canAddDoctor) return;
-    get('/departments').then(data => setDepartments(data.departments || [])).catch(error => setDepartmentError(error.message));
-  }, [canAddDoctor]);
-  const saveDoctor = async event => {
-    event.preventDefault();
-    if (!canAddDoctor || creating) return;
-    const doctorId = editingDoctorId;
-    setCreating(true);
-    setFormError('');
-    try {
-      const payload = {
-        ...form,
-        department_id: form.department_id ? Number(form.department_id) : null,
-      };
-      const data = doctorId
-        ? await patch(`/admin/doctors/${doctorId}`, payload)
-        : await post('/admin/doctors', payload);
-      setEditingDoctorId(null);
-      setForm({ ...emptyDoctorForm });
-      toast(`${data.doctor.full_name} ${doctorId ? 'updated' : 'added to the doctor directory'}`);
-      load();
-    } catch (error) {
-      setFormError(error.message);
-    } finally {
-      setCreating(false);
-    }
-  };
-  const editDoctor = doctor => {
-    setEditingDoctorId(doctor.id);
-    setForm({
-      full_name: doctor.full_name,
-      title: doctor.title || '',
-      specialty: doctor.specialty || '',
-      department_id: doctor.department_id ? String(doctor.department_id) : '',
-      qualifications: doctor.qualifications || '',
-      languages: doctor.languages || '',
-      working_days: doctor.working_days || '',
-      working_hours: doctor.working_hours || '',
-      accepts_appointments: Boolean(doctor.accepts_appointments),
-      biography: doctor.biography || '',
-    });
-    setFormError('');
-  };
-  const cancelEdit = () => {
-    setEditingDoctorId(null);
-    setForm({ ...emptyDoctorForm });
-    setFormError('');
-  };
-  const deleteDoctor = async doctor => {
-    if (!canAddDoctor || !window.confirm(`Remove ${doctor.full_name} from the public doctor directory? Existing appointments will be retained.`)) return;
-    setDeletingDoctorId(doctor.id);
-    try {
-      await api(`/admin/doctors/${doctor.id}`, { method: 'DELETE' });
-      if (editingDoctorId === doctor.id) cancelEdit();
-      toast(`${doctor.full_name} removed from the public directory`);
-      load();
-    } catch (error) {
-      toast(error.message);
-    } finally {
-      setDeletingDoctorId(null);
-    }
-  };
   const upload = async (doctor, file) => {
     if (!file) return;
     const body = new FormData(); body.append('photo', file);
@@ -1211,85 +1041,7 @@ function DoctorImagesView({ toast }) {
       toast(`Photo uploaded for ${doctor.full_name}`); load();
     } catch (e) { toast(e.message); }
   };
-  return (
-    <>
-      <div className="panel">
-        <h3>Doctor images</h3>
-        <p className="muted" style={{ marginBottom: 14 }}>Upload hospital-approved portraits for doctors. JPEG, PNG and WebP up to 5 MB.</p>
-        {canAddDoctor && (
-          <form className="doctor-create-form" onSubmit={saveDoctor}>
-            <h4>{editingDoctorId ? `Edit ${rows.find(doctor => doctor.id === editingDoctorId)?.full_name || 'doctor'}` : 'Add a doctor'}</h4>
-            <p className="muted">Hospital administrators can add or edit a professional profile, then upload the portrait below.</p>
-            {departmentError && <div className="alert error" role="alert">{`Departments could not be loaded: ${departmentError}`}</div>}
-            {formError && <div className="alert error" role="alert">{formError}</div>}
-            <div className="doctor-create-grid">
-              <div className="field">
-                <label htmlFor="doctor-full-name">Full name *</label>
-                <input id="doctor-full-name" required minLength={2} maxLength={150} value={form.full_name}
-                  onChange={event => setForm(current => ({ ...current, full_name: event.target.value }))} />
-              </div>
-              <div className="field">
-                <label htmlFor="doctor-title">Professional title</label>
-                <input id="doctor-title" maxLength={120} placeholder="e.g. General Surgeon" value={form.title}
-                  onChange={event => setForm(current => ({ ...current, title: event.target.value }))} />
-              </div>
-              <div className="field">
-                <label htmlFor="doctor-specialty">Specialty</label>
-                <input id="doctor-specialty" maxLength={150} value={form.specialty}
-                  onChange={event => setForm(current => ({ ...current, specialty: event.target.value }))} />
-              </div>
-              <div className="field">
-                <label htmlFor="doctor-department">Department</label>
-                <select id="doctor-department" value={form.department_id}
-                  onChange={event => setForm(current => ({ ...current, department_id: event.target.value }))}>
-                  <option value="">No department selected</option>
-                  {departments.map(department => <option key={department.id} value={department.id}>{department.name}</option>)}
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="doctor-qualifications">Qualifications</label>
-                <input id="doctor-qualifications" maxLength={255} value={form.qualifications}
-                  onChange={event => setForm(current => ({ ...current, qualifications: event.target.value }))} />
-              </div>
-              <div className="field">
-                <label htmlFor="doctor-languages">Languages</label>
-                <input id="doctor-languages" maxLength={150} value={form.languages}
-                  onChange={event => setForm(current => ({ ...current, languages: event.target.value }))} />
-              </div>
-              <div className="field">
-                <label htmlFor="doctor-working-days">Working days</label>
-                <input id="doctor-working-days" maxLength={120} value={form.working_days}
-                  onChange={event => setForm(current => ({ ...current, working_days: event.target.value }))} />
-              </div>
-              <div className="field">
-                <label htmlFor="doctor-working-hours">Working hours</label>
-                <input id="doctor-working-hours" maxLength={120} value={form.working_hours}
-                  onChange={event => setForm(current => ({ ...current, working_hours: event.target.value }))} />
-              </div>
-              <div className="field doctor-create-wide">
-                <label htmlFor="doctor-biography">Biography</label>
-                <textarea id="doctor-biography" maxLength={5000} rows={3} value={form.biography}
-                  onChange={event => setForm(current => ({ ...current, biography: event.target.value }))} />
-              </div>
-              <label className="doctor-create-appointments">
-                <input type="checkbox" checked={form.accepts_appointments}
-                  onChange={event => setForm(current => ({ ...current, accepts_appointments: event.target.checked }))} />
-                Accepts online appointments
-              </label>
-            </div>
-            <button type="submit" className="btn btn-primary btn-sm" disabled={creating}>
-              {creating ? 'Saving doctor…' : editingDoctorId ? 'Save changes' : 'Add doctor'}
-            </button>
-            {editingDoctorId !== null && <button type="button" className="btn btn-outline btn-sm" style={{ marginInlineStart: 8 }} onClick={cancelEdit}>Cancel</button>}
-          </form>
-        )}
-      </div>
-      <div className="panel">
-        <h3>Current doctor portraits</h3>
-        <div className="table-wrap"><table><thead><tr><th>Doctor</th><th>Current image</th><th>Upload</th><th>Profile actions</th></tr></thead><tbody>{rows.map(doctor => <tr key={doctor.id}><td><strong>{doctor.full_name}</strong><br /><span className="muted">{doctor.title}</span></td><td>{doctor.photo_path ? <img src={doctor.photo_path} alt="" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: '50%' }} /> : <span className="muted">No photo</span>}</td><td><input type="file" accept="image/jpeg,image/png,image/webp" aria-label={`Upload photo for ${doctor.full_name}`} onChange={e => upload(doctor, e.target.files?.[0])} /></td><td>{canAddDoctor ? <div className="doctor-profile-actions"><button type="button" className="btn btn-outline btn-sm" disabled={creating || deletingDoctorId !== null} onClick={() => editDoctor(doctor)}>Edit</button><button type="button" className="btn btn-outline btn-sm doctor-delete-button" disabled={deletingDoctorId !== null} onClick={() => deleteDoctor(doctor)}>{deletingDoctorId === doctor.id ? 'Removing…' : 'Delete'}</button></div> : <span className="muted">—</span>}</td></tr>)}{!rows.length && <tr><td colSpan={4} className="muted">No active doctors found.</td></tr>}</tbody></table></div>
-      </div>
-    </>
-  );
+  return <div className="panel"><h3>Doctor images</h3><p className="muted" style={{ marginBottom: 14 }}>Upload the hospital-approved portrait for each doctor. JPEG, PNG and WebP up to 5 MB.</p><div className="table-wrap"><table><thead><tr><th>Doctor</th><th>Current image</th><th>Upload</th></tr></thead><tbody>{rows.map(doctor => <tr key={doctor.id}><td><strong>{doctor.full_name}</strong><br /><span className="muted">{doctor.title}</span></td><td>{doctor.photo_path ? <img src={doctor.photo_path} alt="" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: '50%' }} /> : <span className="muted">No photo</span>}</td><td><input type="file" accept="image/jpeg,image/png,image/webp" aria-label={`Upload photo for ${doctor.full_name}`} onChange={e => upload(doctor, e.target.files?.[0])} /></td></tr>)}</tbody></table></div></div>;
 }
 
 function VaccineStockView({ toast }) {
@@ -1761,27 +1513,14 @@ function ReportsView({ toast }) {
   );
 }
 
-const impactStatFields = [
-  { key: 'stat_years_of_service', label: 'Years of service', type: 'number' },
-  { key: 'stat_departments', label: 'Medical departments', type: 'number' },
-  { key: 'stat_health_professionals', label: 'Healthcare professionals', type: 'number' },
-  { key: 'stat_opd_attendances', label: 'OPD attendances (latest year)', type: 'number' },
-  { key: 'stat_emergency_visits', label: 'Emergency visits (same year)', type: 'number' },
-  { key: 'stat_emergency_availability', label: 'Emergency availability', type: 'text', placeholder: '24/7' },
-];
-
 function SettingsView({ toast }) {
   const [heartbeat, setHeartbeat] = useState(null);
-  const [impactStats, setImpactStats] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [savingStat, setSavingStat] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
-    get('/admin/settings').then(data => {
-      const settings = Object.fromEntries((data.settings || []).map(({ key, value }) => [key, value]));
-      setHeartbeat(settings.site_heartbeat === 'true');
-      setImpactStats(Object.fromEntries(impactStatFields.map(({ key }) => [key, settings[key] ?? ''])));
+    get('/settings').then(data => {
+      setHeartbeat(data.settings?.site_heartbeat === 'true');
     }).catch(err => setError(err.message));
   }, []);
 
@@ -1802,88 +1541,33 @@ function SettingsView({ toast }) {
     }
   };
 
-  const saveImpactStat = async (field) => {
-    if (!impactStats || savingStat) return;
-    const value = String(impactStats[field.key] ?? '').trim();
-    const valid = field.type === 'number'
-      ? /^\d{1,15}$/.test(value)
-      : value.length > 0 && value.length <= 40 && !/[\r\n]/.test(value);
-    if (!valid) {
-      setError(field.type === 'number'
-        ? `${field.label} must be a non-negative whole number.`
-        : `${field.label} must be 1–40 characters on one line.`);
-      return;
-    }
-
-    setSavingStat(field.key);
-    setError('');
-    try {
-      await patch('/admin/settings', { key: field.key, value });
-      toast(`${field.label} updated`);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSavingStat('');
-    }
-  };
-
   return (
-    <>
-      <div className="panel">
-        <h3>Homepage impact statistics</h3>
-        <p className="muted" style={{ marginBottom: 16 }}>
-          Only hospital and super administrators can update these public homepage figures. Changes are visible to visitors after the page refreshes.
-        </p>
-        {error && <div className="alert error" role="alert" style={{ marginBottom: 14 }}>{error}</div>}
-        {impactStats === null ? <p className="muted">Loading statistics…</p> : (
-          <div className="impact-stat-grid">
-            {impactStatFields.map(field => (
-              <div className="impact-stat-editor" key={field.key}>
-                <div className="field">
-                  <label htmlFor={`impact-${field.key}`}>{field.label}</label>
-                  <input id={`impact-${field.key}`} type={field.type} min={field.type === 'number' ? '0' : undefined}
-                    step={field.type === 'number' ? '1' : undefined} maxLength={field.type === 'text' ? 40 : undefined}
-                    placeholder={field.placeholder} value={impactStats[field.key]}
-                    onChange={event => setImpactStats(stats => ({ ...stats, [field.key]: event.target.value }))} />
-                </div>
-                <button type="button" className="btn btn-primary btn-sm"
-                  disabled={savingStat !== ''} onClick={() => saveImpactStat(field)}>
-                  {savingStat === field.key ? 'Saving…' : 'Save'}
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-      <div className="panel">
-        <h3>Website appearance</h3>
-        <p className="muted" style={{ marginBottom: 16 }}>
-          Control the animated heartbeat effect shown across the public hospital website.
-        </p>
-        <div className="site-setting-row">
-          <div>
-            <strong>Heartbeat animation</strong>
-            <p className="muted" style={{ fontSize: 13 }}>
-              {heartbeat === null ? 'Loading setting…' : heartbeat ? 'Currently visible to website visitors.' : 'Currently hidden from website visitors.'}
-            </p>
-          </div>
-          <button type="button" className={`site-setting-toggle ${heartbeat ? 'on' : ''}`}
-            role="switch" aria-checked={heartbeat === true} aria-label="Heartbeat animation"
-            disabled={heartbeat === null || busy} onClick={toggleHeartbeat}>
-            <span />
-            {busy ? 'Saving…' : heartbeat ? 'On' : 'Off'}
-          </button>
+    <div className="panel">
+      <h3>Website appearance</h3>
+      <p className="muted" style={{ marginBottom: 16 }}>
+        Control the animated heartbeat effect shown across the public hospital website.
+      </p>
+      {error && <div className="alert error" role="alert" style={{ marginBottom: 14 }}>{error}</div>}
+      <div className="site-setting-row">
+        <div>
+          <strong>Heartbeat animation</strong>
+          <p className="muted" style={{ fontSize: 13 }}>
+            {heartbeat === null ? 'Loading setting…' : heartbeat ? 'Currently visible to website visitors.' : 'Currently hidden from website visitors.'}
+          </p>
         </div>
+        <button type="button" className={`site-setting-toggle ${heartbeat ? 'on' : ''}`}
+          role="switch" aria-checked={heartbeat === true} aria-label="Heartbeat animation"
+          disabled={heartbeat === null || busy} onClick={toggleHeartbeat}>
+          <span />
+          {busy ? 'Saving…' : heartbeat ? 'On' : 'Off'}
+        </button>
       </div>
-    </>
+    </div>
   );
 }
 
 /* -------------------- Shell -------------------- */
 export default function Staff() {
-  const location = useLocation();
-  const isResetPage = location.pathname === '/staff/reset-password';
-  const resetToken = isResetPage ? new URLSearchParams(location.hash.slice(1)).get('token') || '' : '';
   const [ready, setReady] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
   const [view, setView] = useState('dashboard');
@@ -1904,13 +1588,11 @@ export default function Staff() {
 
   useEffect(() => {
     document.title = 'HMS Staff — Adare General Hospital';
-    if (isResetPage) {
+    tryRefresh().then(() => {
+      setSignedIn(!!auth.user && auth.user.role !== 'patient');
       setReady(true);
-      return;
-    }
-    setSignedIn(!!auth.user && auth.user.role !== 'patient');
-    setReady(true);
-  }, [isResetPage]);
+    });
+  }, []);
 
   const loadNotif = useCallback(() => {
     get('/admin/notifications').then(d => setNotif(n => ({ ...n, list: d.notifications, unread: d.unread_count }))).catch(() => {});
@@ -1935,8 +1617,7 @@ export default function Staff() {
   }, [signedIn, toast]);
 
   if (!ready) return <div style={{ display: 'grid', placeItems: 'center', minHeight: '100vh' }} className="muted">Loading…</div>;
-  if (isResetPage) return <ResetPassword token={resetToken} />;
-  if (!signedIn || !auth.user || auth.user.role === 'patient') return <Login onDone={() => setSignedIn(true)} />;
+  if (!signedIn) return <Login onDone={() => setSignedIn(true)} />;
 
   const role = auth.user.role;
   const items = NAV.filter(([key, , roles]) => {

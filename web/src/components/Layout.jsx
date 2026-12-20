@@ -124,7 +124,6 @@ export default function Layout() {
             <NavLink to="/procurement">Tenders</NavLink>
             <NavLink to="/contact">{tr('contact')}</NavLink>
             <NavLink to="/portal">{tr('portal')}</NavLink>
-            <NavLink to="/staff">Admin login</NavLink>
           </nav>
           <Link to="/appointments" className="btn btn-primary btn-sm" style={{ whiteSpace: 'nowrap' }}>{tr('bookAppointment')}</Link>
           <button className="nav-toggle" aria-label="Open menu" aria-expanded={navOpen} onClick={() => setNavOpen(o => !o)}>☰</button>
@@ -173,7 +172,7 @@ export default function Layout() {
               <Link to="/contact">{tr('contact')}</Link>
               <Link to="/privacy">Privacy Policy</Link>
               <Link to="/terms">Terms of Service</Link>
-              <Link to="/staff">Admin &amp; staff login</Link>
+              <a href="/staff">Staff sign-in</a>
             </div>
           </div>
           <div className="base">

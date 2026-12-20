@@ -14,13 +14,18 @@ if (fs.existsSync(envFile)) {
   }
 }
 
+const databaseSchema = process.env.DATABASE_SCHEMA || '';
+if (databaseSchema && !/^[a-z_][a-z0-9_]*$/.test(databaseSchema)) {
+  throw new Error('DATABASE_SCHEMA must contain only lowercase letters, numbers, and underscores.');
+}
+
 export const config = {
   env: process.env.NODE_ENV || 'development',
   port: Number(process.env.PORT || 4000),
-  databaseUrl: process.env.DATABASE_URL || '',
-  databaseSchema: process.env.DATABASE_SCHEMA || '',
-  jwtSecret: process.env.JWT_SECRET || '',
-  refreshSecret: process.env.REFRESH_TOKEN_SECRET || '',
+  databaseSchema,
+  databaseUrl: process.env.DATABASE_URL || 'postgres://agh:AghDevPg2026@127.0.0.1:5432/adare_platform',
+  jwtSecret: process.env.JWT_SECRET || 'dev-only-jwt-secret-change-in-production',
+  refreshSecret: process.env.REFRESH_TOKEN_SECRET || 'dev-only-refresh-secret-change-me',
   accessTtl: process.env.ACCESS_TTL || '15m',
   refreshTtlDays: Number(process.env.REFRESH_TTL_DAYS || 14),
   uploadDir: process.env.UPLOAD_DIR || path.join(__dirname, '..', 'storage', 'uploads'),
@@ -30,11 +35,11 @@ export const config = {
   loginMaxFails: Number(process.env.LOGIN_MAX_FAILS || 5),
   loginLockMinutes: Number(process.env.LOGIN_LOCK_MINUTES || 15),
   secureCookies: process.env.SECURE_COOKIES === '1',
-  // One-click demo role logins are opt-in for local testing only.
-  // Set DEMO_MODE=1 to explicitly enable them.
+  // One-click demo role logins (testing suite). Defaults ON outside production.
+  // Set DEMO_MODE=0 to force-disable, DEMO_MODE=1 to force-enable.
   demoMode: process.env.DEMO_MODE !== undefined
     ? process.env.DEMO_MODE === '1'
-    : false,
+    : (process.env.NODE_ENV || 'development') !== 'production',
   // Provider integrations — empty means NOT CONFIGURED (never simulated)
   smsProvider: process.env.SMS_PROVIDER || '',
   smsApiKey: process.env.SMS_API_KEY || '',
@@ -44,9 +49,6 @@ export const config = {
   smtpUser: process.env.SMTP_USER || 'appointments@adaregeneralhospital.com',
   smtpPassword: process.env.SMTP_PASSWORD || '',
   smtpFrom: process.env.SMTP_FROM || 'appointments@adaregeneralhospital.com',
-  adminPasswordResetEmail: process.env.ADMIN_PASSWORD_RESET_EMAIL || 'smartsidama.tech@gmail.com',
-  adminPasswordResetUsername: process.env.ADMIN_PASSWORD_RESET_USERNAME || 'Admin',
-  publicBaseUrl: process.env.PUBLIC_BASE_URL || 'https://adaregeneralhospital.com',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
   paymentProvider: process.env.PAYMENT_PROVIDER || '',
@@ -64,25 +66,3 @@ export const config = {
   dhis2Password: process.env.DHIS2_PASSWORD || '',
   dhis2AccessToken: process.env.DHIS2_ACCESS_TOKEN || '',
 };
-
-export function validateConfig() {
-  if (config.databaseSchema && !/^[a-z_][a-z0-9_]*$/.test(config.databaseSchema)) {
-    throw new Error('DATABASE_SCHEMA must be a lowercase PostgreSQL identifier.');
-  }
-
-  const required = [
-    ['DATABASE_URL', config.databaseUrl],
-    ['JWT_SECRET', config.jwtSecret],
-    ['REFRESH_TOKEN_SECRET', config.refreshSecret],
-  ];
-  const missing = required
-    .filter(([, value]) => !value || value.includes('CHANGE-ME'))
-    .map(([name]) => name);
-  const weakSecrets = required.slice(1)
-    .filter(([, value]) => value.length < 32)
-    .map(([name]) => name);
-  const invalid = [...missing, ...weakSecrets.filter(name => !missing.includes(name))];
-  if (invalid.length) {
-    throw new Error(`Configure valid server environment values for: ${invalid.join(', ')}. Copy server/.env.example and replace its placeholders.`);
-  }
-}

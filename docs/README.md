@@ -5,17 +5,17 @@ Full-stack hospital management and patient-service platform for
 
 ```
 adare-platform/
-├── web/                    React 19 + Vite SPA (public site, portal, staff app)
+├── web/                    React 18 + Vite SPA (public site, portal, staff app)
 │   ├── src/pages/          Home, Services, Doctors, Departments, About, News,
 │   │                       Appointment, Contact, Emergency, HealthEducation,
 │   │                       Portal (patient), Staff (receptionist/finance/admin/CMS)
 │   ├── src/components/     Layout (header/nav/footer/search/theme/language)
 │   └── src/lib/            api.js (client + token refresh + SSE), i18n.js (6 languages)
-├── server/                 Node 22+ + Express REST API
+├── server/                 Node 20 + Express REST API
 │   ├── src/routes/         auth, public, appointments, patients, payments, admin
 │   ├── src/                config, db (pg pool + tx + reference counters),
 │   │                       auth (JWT/refresh/RBAC/lockout/audit), notify (SSE + providers)
-│   ├── db/                 Numbered PostgreSQL schema, seed, and feature migrations
+│   ├── db/                 001_schema.sql (24 tables), 002_seed.sql (reference data)
 │   ├── scripts/            seed-dev.js (dev accounts), create-admin.js (production)
 │   ├── docs/openapi.json   Swagger/OpenAPI 3 documentation
 │   └── .env.example        environment template (never commit real secrets)
@@ -40,7 +40,7 @@ npm install && npm run migrate && npm run seed && npm start
 cd web && npm install && npx vite
 ```
 
-`npm run seed` is for development only. Never run it in production; create the first staff account with `scripts/create-admin.js`. To create or reset a super administrator, use `scripts/set-admin.js` with `ADMIN_USERNAME` and `ADMIN_PASSWORD` set in the process environment. Run it only against the intended database over a private connection; never put passwords in source code or command-line arguments.
+`npm run seed` is for development only. Never run it in production; create real staff accounts with `scripts/create-admin.js` or the staff portal.
 
 ## Production (Docker)
 
@@ -50,32 +50,24 @@ docker compose up -d --build
 docker compose exec api node scripts/create-admin.js admin "Hospital Administrator"
 ```
 
-To create or reset a super administrator, set `ADMIN_USERNAME` and `ADMIN_PASSWORD` securely in the app environment, then run `node scripts/set-admin.js` from `server/`.
-
 ## Dev/test accounts (created by seed-dev.js — NEVER use in production)
 
-The seed script generates a random password for each new development account
-and prints it once. Store those passwords privately; the script does not reset
-existing accounts.
-
-| username    | role            |
-|-------------|-----------------|
-| admin       | hospital_admin  |
-| reception1  | receptionist    |
-| doctor1     | doctor          |
-| nurse1      | nurse           |
-| finance1    | finance         |
-| content1    | content_manager |
+| username    | role            | password              |
+|-------------|-----------------|-----------------------|
+| admin       | hospital_admin  | AdareAdmin#2026       |
+| reception1  | receptionist    | AdareReception#2026   |
+| doctor1     | doctor          | AdareDoctor#2026      |
+| nurse1      | nurse           | AdareNurse#2026       |
+| finance1    | finance         | AdareFinance#2026     |
+| content1    | content_manager | AdareContent#2026     |
 
 ## Key API endpoints (full docs: `/api/docs/openapi.json`)
 
 | Endpoint | Purpose |
 |---|---|
 | `POST /api/auth/login` · `/register` · `/refresh` · `/logout` | JWT auth, rotating refresh cookie |
-| `POST /api/auth/password-reset/request` · `/confirm` | Rate-limited, one-time administrator reset link by email |
 | `GET /api/services` · `/doctors` · `/departments` · `/leaders` · `/news` · `/health-articles` · `/search` · `/settings` | Public content (database-driven) |
 | `POST /api/appointments` → `AGH-APT-…` | Real booking; `GET /status`, staff `GET`/`PATCH` workflow |
-| `/api/admin/vaccine-stock/*` · `/api/admin/nursing/daily-reports` | Vaccine inventory, transfers, and nursing reports |
 | `GET/PATCH /api/patients/me` | Patient portal |
 | `POST /api/payments` → `AGH-PAY-…` | Payment submission; finance verify/refund; CSV export |
 | `GET /api/admin/dashboard` · `/users` · `/news` · `/audit` · `/reports/*` · `/settings` | Staff dashboards + CMS |
@@ -97,8 +89,6 @@ manual finance verification only — nothing is ever fake-confirmed.
 - bcrypt password hashing (cost 11) + automatic rehash path
 - JWT access (15 min) + rotating refresh tokens (HTTP-only, SameSite, path-scoped cookie)
 - Account lockout: 5 failures → 15 min lock; per-route rate limiting
-- Passport images are encrypted with AES-256-GCM before being stored in PostgreSQL
-- Administrator recovery uses hashed, single-use 15-minute tokens and rate limits
 - RBAC enforced server-side on every protected endpoint (401/403)
 - 100 % parameterized SQL (pg), zod validation on every input
 - HTML sanitizer (allow-list) for CMS bodies — script/iframe/event-handler stripping
@@ -128,7 +118,7 @@ gunzip < backup.sql.gz | docker compose exec -T db psql -U agh adare_platform
 | Integration | Where | Behaviour when unconfigured |
 |---|---|---|
 | SMS provider | `server/src/notify.js` → `sendSms()` | Logged as skipped; nothing marked sent |
-| Email/SMTP | `.env` `SMTP_*` | Disabled until authenticated SMTP is configured; admin recovery requires a verified sender |
+| Email/SMTP | `.env` `SMTP_*` | Disabled |
 | Telebirr gateway | `payments` provider_ref + manual verification | Finance verifies manually |
 | Object storage | `.env` `STORAGE_*` | Local `storage/` directory |
 | Maps API | Contact page uses OpenStreetMap links | Works without key |
@@ -162,25 +152,3 @@ loads eagerly.
 
 Staff app → **Leadership** view provides the full admin UI
 (add, edit, photo upload, mark current, ordering, hide/show).
-
-### Yellow Fever and vaccine workflows
-
-Yellow Fever appointment requests can include passport details and an image.
-Passport images are encrypted in PostgreSQL and require the production
-`PASSPORT_ENCRYPTION_KEY`; retain that key securely for as long as encrypted
-documents exist. Pharmacy staff can track vaccine batches and transfers, while
-authorized nursing staff submit daily activity reports. DHIS2 submission is
-optional and requires configured data-set, organization-unit, element mappings,
-and credentials.
-
-### Administrator password recovery
-
-The staff sign-in page's **Forgot password?** flow resets only the active
-`super_admin` account named by `ADMIN_PASSWORD_RESET_USERNAME` (default `Admin`).
-The one-time link expires after 15 minutes and is sent to
-`ADMIN_PASSWORD_RESET_EMAIL` (default `smartsidama.tech@gmail.com`). Configure
-`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, and
-`SMTP_FROM`, and set `PUBLIC_BASE_URL` to the public HTTPS site URL. For Gmail,
-use an App Password and a Gmail sender address (or verified alias); store it
-only in deployment secrets or the local ignored `.env`, never in source control
-or chat.

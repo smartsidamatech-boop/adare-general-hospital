@@ -12,7 +12,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./server/db:/docker-entrypoint-initdb.d:ro   # Numbered PostgreSQL schema, seed, and feature migrations
+      - ./server/db:/docker-entrypoint-initdb.d:ro   # 001_schema.sql + 002_seed.sql on first boot
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U agh -d adare_platform"]
       interval: 10s
@@ -29,6 +29,7 @@ services:
       DATABASE_URL: postgres://agh:${DB_PASSWORD}@db:5432/adare_platform
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
       REFRESH_TOKEN_SECRET: ${REFRESH_TOKEN_SECRET:?set REFRESH_TOKEN_SECRET}
+      PASSPORT_ENCRYPTION_KEY: ${PASSPORT_ENCRYPTION_KEY:?set PASSPORT_ENCRYPTION_KEY}
       SECURE_COOKIES: "1"
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
@@ -36,10 +37,6 @@ services:
       SMTP_USER: ${SMTP_USER:-appointments@adaregeneralhospital.com}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-appointments@adaregeneralhospital.com}
-      PASSPORT_ENCRYPTION_KEY: ${PASSPORT_ENCRYPTION_KEY:?set PASSPORT_ENCRYPTION_KEY}
-      ADMIN_PASSWORD_RESET_EMAIL: ${ADMIN_PASSWORD_RESET_EMAIL:-smartsidama.tech@gmail.com}
-      ADMIN_PASSWORD_RESET_USERNAME: ${ADMIN_PASSWORD_RESET_USERNAME:-Admin}
-      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://adaregeneralhospital.com}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
     depends_on:

@@ -4,7 +4,7 @@
 
 | Tool | Version | Download |
 |---|---|---|
-| Node.js | 22 or newer | https://nodejs.org (LTS) |
+| Node.js | 20 or newer | https://nodejs.org (LTS) |
 | PostgreSQL | 14 or newer | https://www.postgresql.org/download/ (Windows: EDB installer) |
 | VS Code | latest | https://code.visualstudio.com |
 | Git (optional) | any | https://git-scm.com |
@@ -29,7 +29,7 @@ menu, or add PostgreSQL's `bin` folder to PATH; macOS/Linux: any terminal).
 
 ```sql
 -- connect as the postgres superuser, then:
-CREATE USER agh WITH PASSWORD 'choose-a-unique-local-password';
+CREATE USER agh WITH PASSWORD 'AghDevPg2026';
 CREATE DATABASE adare_platform OWNER agh;
 ```
 
@@ -52,20 +52,16 @@ psql -U postgres -d adare_platform -c "GRANT ALL ON ALL TABLES IN SCHEMA public 
 
 ## Step 3 — Configure the server
 
-Copy `server/.env.example` to `server/.env`. Set `NODE_ENV=development` and
-`SECURE_COOKIES=0`, then replace every placeholder with your local database
-password and long random secrets. Never commit `server/.env`.
+Create `server/.env` (copy from `server/.env.example`):
 
-In production, set `PASSPORT_ENCRYPTION_KEY` to a dedicated 64-character
-hexadecimal key in the host's secret settings. Keep it stable and backed up;
-losing it prevents decrypting stored passport images. Do not commit the key.
-
-To enable administrator password recovery, configure authenticated SMTP with
-`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, and
-`SMTP_FROM`. Set `ADMIN_PASSWORD_RESET_EMAIL` to the recovery mailbox and
-`PUBLIC_BASE_URL` to the site's HTTPS URL. For Gmail, use an App Password and
-a verified Gmail sender address; store the password only in `.env` or hosting
-secrets.
+```
+NODE_ENV=development
+PORT=4000
+DATABASE_URL=postgres://agh:AghDevPg2026@127.0.0.1:5432/adare_platform
+JWT_SECRET=any-long-random-string-change-me
+REFRESH_TOKEN_SECRET=another-long-random-string-change-me
+SECURE_COOKIES=0
+```
 
 ---
 
@@ -121,7 +117,7 @@ Open **http://localhost:4000**.
 |---|---|---|
 | Public site | `/` | no login needed |
 | Patient portal | `/portal` | register with any phone + password |
-| Staff app | `/staff` | `admin` / password printed once by the seed command |
+| Staff app | `/staff` | `admin` / `AdareAdmin#2026` (see docs/README.md for all roles) |
 
 ---
 
@@ -139,8 +135,7 @@ Open **http://localhost:4000**.
 | Run web w/ hot reload | `web/` | `npx vite` |
 | Production build | `web/` | `npx vite build` |
 | Re-seed dev accounts | `server/` | `node scripts/seed-dev.js` |
-| Create/reset production super admin | `server/` | Set `ADMIN_USERNAME` and `ADMIN_PASSWORD` securely, then run `node scripts/set-admin.js` against the intended private database |
-| E2E tests (Linux/WSL/Git Bash) | project root | Export staff passwords from the seed output as `TEST_ADMIN_PASSWORD`, `TEST_RECEPTION_PASSWORD`, `TEST_FINANCE_PASSWORD`, and `TEST_CONTENT_PASSWORD`, then run `bash tests/e2e.sh` |
+| E2E tests (Linux/WSL/Git Bash) | project root | `bash tests/e2e.sh` |
 | Create production admin | `server/` | `node scripts/create-admin.js admin "Full Name"` |
 
 ## Common problems

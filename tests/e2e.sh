@@ -6,12 +6,6 @@
 # ============================================================
 set -u
 BASE="${1:-http://127.0.0.1:4000}"
-: "${TEST_ADMIN_PASSWORD:?Set this to the admin password printed by the seed command}"
-: "${TEST_RECEPTION_PASSWORD:?Set this to the receptionist password printed by the seed command}"
-: "${TEST_FINANCE_PASSWORD:?Set this to the finance password printed by the seed command}"
-: "${TEST_CONTENT_PASSWORD:?Set this to the content manager password printed by the seed command}"
-PATIENT_PASSWORD="${TEST_PATIENT_PASSWORD:-$(openssl rand -hex 16)}"
-LAB_PASSWORD="$(openssl rand -hex 16)"
 PASS=0; FAIL=0
 JP=$(mktemp) # patient cookies
 JR=$(mktemp) # receptionist
@@ -51,19 +45,19 @@ check "search validates min length" "$(curl -s -o /dev/null -w '%{http_code}' "$
 
 echo "=== 2. Patient registration & login ==="
 R=$(curl -s -c $JP -X POST $BASE/api/auth/register -H 'Content-Type: application/json' \
-  -d "{\"full_name\":\"Sara Bekele\",\"phone\":\"0912345678\",\"password\":\"$PATIENT_PASSWORD\",\"email\":\"sara@example.com\"}")
+  -d '{"full_name":"Sara Bekele","phone":"0912345678","password":"patientpass1","email":"sara@example.com"}')
 PATNO=$(echo "$R" | jv "['data']['patient']['patient_number']")
 PTOK=$(echo "$R" | jv "['data']['access_token']")
 check "patient register → AGH-PAT number" "$(echo "$PATNO" | grep -q 'AGH-PAT-' && echo 1 || echo 0)" "$R"
 
 R=$(curl -s -X POST $BASE/api/auth/register -H 'Content-Type: application/json' \
-  -d "{\"full_name\":\"Sara Again\",\"phone\":\"0912345678\",\"password\":\"$PATIENT_PASSWORD\"}")
+  -d '{"full_name":"Sara Again","phone":"0912345678","password":"patientpass1"}')
 check "duplicate registration blocked (409)" "$(echo "$R" | jv "['code']" | grep -q DUPLICATE && echo 1 || echo 0)"
 
 R=$(curl -s -X POST $BASE/api/auth/login -H 'Content-Type: application/json' -d '{"username":"0912345678","password":"wrong"}')
 check "wrong password rejected" "$(echo "$R" | jv "['code']" | grep -q INVALID_CREDENTIALS && echo 1 || echo 0)"
 
-R=$(curl -s -c $JP -X POST $BASE/api/auth/login -H 'Content-Type: application/json' -d "{\"username\":\"0912345678\",\"password\":\"$PATIENT_PASSWORD\"}")
+R=$(curl -s -c $JP -X POST $BASE/api/auth/login -H 'Content-Type: application/json' -d '{"username":"0912345678","password":"patientpass1"}')
 PTOK=$(echo "$R" | jv "['data']['access_token']")
 check "patient login" "$([ -n "$PTOK" ] && echo 1 || echo 0)"
 
@@ -92,7 +86,7 @@ echo "=== 4. Staff auth & RBAC ==="
 check "staff list without token → 401" "$(curl -s -o /dev/null -w '%{http_code}' $BASE/api/appointments | grep -q 401 && echo 1 || echo 0)"
 check "patient token cannot list appointments (403)" "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $PTOK" $BASE/api/appointments | grep -q 403 && echo 1 || echo 0)"
 
-R=$(curl -s -c $JR -X POST $BASE/api/auth/login -H 'Content-Type: application/json' -d "{\"username\":\"reception1\",\"password\":\"$TEST_RECEPTION_PASSWORD\"}")
+R=$(curl -s -c $JR -X POST $BASE/api/auth/login -H 'Content-Type: application/json' -d '{"username":"reception1","password":"AdareReception#2026"}')
 RTOK=$(echo "$R" | jv "['data']['access_token']")
 check "receptionist login" "$([ -n "$RTOK" ] && echo 1 || echo 0)"
 check "receptionist sees new appointment" "$(curl -s -H "Authorization: Bearer $RTOK" "$BASE/api/appointments?status=PENDING" | grep -q "$APT" && echo 1 || echo 0)"
@@ -134,7 +128,7 @@ R=$(curl -s -X POST $BASE/api/payments -H 'Content-Type: application/json' \
   -d '{"payer_name":"X","phone":"0911000001","amount":10,"method":"bank_transfer"}')
 check "bank transfer without ref rejected" "$(echo "$R" | jv "['code']" | grep -q VALIDATION && echo 1 || echo 0)"
 
-R=$(curl -s -c $JF -X POST $BASE/api/auth/login -H 'Content-Type: application/json' -d "{\"username\":\"finance1\",\"password\":\"$TEST_FINANCE_PASSWORD\"}")
+R=$(curl -s -c $JF -X POST $BASE/api/auth/login -H 'Content-Type: application/json' -d '{"username":"finance1","password":"AdareFinance#2026"}')
 FTOK=$(echo "$R" | jv "['data']['access_token']")
 check "finance login" "$([ -n "$FTOK" ] && echo 1 || echo 0)"
 check "finance sees pending payment" "$(curl -s -H "Authorization: Bearer $FTOK" "$BASE/api/payments?status=PENDING" | grep -q "$PAY" && echo 1 || echo 0)"
@@ -147,12 +141,12 @@ check "summary shows revenue" "$(curl -s -H "Authorization: Bearer $FTOK" $BASE/
 check "CSV export" "$(curl -s -H "Authorization: Bearer $FTOK" $BASE/api/payments/export/csv | head -1 | grep -q 'Reference' && echo 1 || echo 0)"
 
 echo "=== 8. Admin: dashboard, users, audit, CMS ==="
-R=$(curl -s -c $JA -X POST $BASE/api/auth/login -H 'Content-Type: application/json' -d "{\"username\":\"admin\",\"password\":\"$TEST_ADMIN_PASSWORD\"}")
+R=$(curl -s -c $JA -X POST $BASE/api/auth/login -H 'Content-Type: application/json' -d '{"username":"admin","password":"AdareAdmin#2026"}')
 ATOK=$(echo "$R" | jv "['data']['access_token']")
 check "admin login" "$([ -n "$ATOK" ] && echo 1 || echo 0)"
 check "dashboard KPIs" "$(curl -s -H "Authorization: Bearer $ATOK" $BASE/api/admin/dashboard | jv "['data']['kpi']['total_patients']" | grep -qE '^[0-9]+$' && echo 1 || echo 0)"
 R=$(curl -s -X POST $BASE/api/admin/users -H "Authorization: Bearer $ATOK" -H 'Content-Type: application/json' \
-  -d "{\"username\":\"labuser1\",\"full_name\":\"Lab User\",\"role\":\"laboratory\",\"password\":\"$LAB_PASSWORD\"}")
+  -d '{"username":"labuser1","full_name":"Lab User","role":"laboratory","password":"LabPass#2026x"}')
 check "admin creates lab user" "$(echo "$R" | jv "['ok'] and 1 or 0")" "$R"
 check "audit has APPOINTMENT_CONFIRMED" "$(curl -s -H "Authorization: Bearer $ATOK" "$BASE/api/admin/audit?action=APPOINTMENT_CONFIRMED" | grep -q "$APT" && echo 1 || echo 0)"
 check "audit has PAYMENT_SUCCESSFUL" "$(curl -s -H "Authorization: Bearer $ATOK" "$BASE/api/admin/audit?action=PAYMENT_SUCCESSFUL" | grep -q "$PAY" && echo 1 || echo 0)"
@@ -161,7 +155,7 @@ check "admin updates setting" "$(echo "$R" | jv "['ok'] and 1 or 0")"
 
 RUNTAG="cms$(date +%s)"
 echo "=== 9. Content manager CMS ==="
-R=$(curl -s -c $JC -X POST $BASE/api/auth/login -H 'Content-Type: application/json' -d "{\"username\":\"content1\",\"password\":\"$TEST_CONTENT_PASSWORD\"}")
+R=$(curl -s -c $JC -X POST $BASE/api/auth/login -H 'Content-Type: application/json' -d '{"username":"content1","password":"AdareContent#2026"}')
 CTOK=$(echo "$R" | jv "['data']['access_token']")
 R=$(curl -s -X POST $BASE/api/admin/news -H "Authorization: Bearer $CTOK" -H 'Content-Type: application/json' \
   -d "{\"title\":\"CMS test article $RUNTAG\",\"excerpt\":\"Free screening all week.\",\"body_html\":\"<p>Visit the TB clinic.</p><script>alert(1)</script>\",\"status\":\"DRAFT\"}")
@@ -184,7 +178,7 @@ echo "=== 11. Account lockout ==="
 for i in 1 2 3 4 5; do
   curl -s -o /dev/null -X POST $BASE/api/auth/login -H 'Content-Type: application/json' -d '{"username":"labuser1","password":"bad"}'
 done
-R=$(curl -s -X POST $BASE/api/auth/login -H 'Content-Type: application/json' -d "{\"username\":\"labuser1\",\"password\":\"$LAB_PASSWORD\"}")
+R=$(curl -s -X POST $BASE/api/auth/login -H 'Content-Type: application/json' -d '{"username":"labuser1","password":"LabPass#2026x"}')
 check "account locked after 5 failures (429)" "$(echo "$R" | jv "['code']" | grep -q ACCOUNT_LOCKED && echo 1 || echo 0)" "$R"
 
 echo "=== 12. SPA serving ==="

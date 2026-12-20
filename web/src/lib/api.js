@@ -3,7 +3,6 @@ const API = '/api';
 let accessToken = null;
 let currentUser = null;
 let currentPatient = null;
-let refreshPromise = null;
 
 function repairLegacyText(value) {
   if (typeof value === 'string') {
@@ -24,9 +23,7 @@ export const auth = {
   get token() { return accessToken; },
   set({ access_token, user, patient }) {
     accessToken = access_token ?? accessToken;
-    currentUser = user
-      ? { ...user, name: user.name ?? user.full_name ?? user.username }
-      : currentUser;
+    currentUser = user ?? currentUser;
     currentPatient = patient !== undefined ? patient : currentPatient;
   },
   clear() { accessToken = null; currentUser = null; currentPatient = null; },
@@ -57,18 +54,13 @@ export async function api(path, options = {}) {
   return repairLegacyText(payload.data ?? payload);
 }
 
-export function tryRefresh() {
-  if (refreshPromise) return refreshPromise;
-  refreshPromise = (async () => {
-    try {
-      const { res, payload } = await raw('/auth/refresh', { method: 'POST' });
-      if (!res.ok) return false;
-      auth.set(payload.data);
-      return true;
-    } catch { return false; }
-    finally { refreshPromise = null; }
-  })();
-  return refreshPromise;
+export async function tryRefresh() {
+  try {
+    const { res, payload } = await raw('/auth/refresh', { method: 'POST' });
+    if (!res.ok) return false;
+    auth.set(payload.data);
+    return true;
+  } catch { return false; }
 }
 
 export const get = (p) => api(p);
