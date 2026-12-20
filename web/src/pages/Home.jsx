@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { get, initials } from '../lib/api.js';
 import { useT, useSettings } from '../components/Layout.jsx';
 import LeadershipCarousel from '../components/LeadershipCarousel.jsx';
+import Icon from '../components/Icon.jsx';
+import { initReveals } from '../lib/reveal.js';
 
 const hospitalPhotos = [
   { src: 'hospital-exterior-aerial.jpg', alt: 'Aerial view of Adare General Hospital and its grounds', caption: 'Adare General Hospital' },
@@ -61,6 +63,18 @@ function DoctorPhoto({ doctor }) {
   );
 }
 
+function serviceIcon(service) {
+  const text = `${service.name} ${service.department || ''}`.toLowerCase();
+  if (service.emergency) return 'ambulance';
+  if (/surg|theatre|operation/.test(text)) return 'stethoscope';
+  if (/laborat|diagnostic|gene.?xpert|test/.test(text)) return 'flask';
+  if (/pharm|medicine/.test(text)) return 'pill';
+  if (/matern|antenatal|child|delivery/.test(text)) return 'heart';
+  if (/radiol|x.?ray|ultrasound|imaging/.test(text)) return 'scan';
+  if (/eye|ophthalm|vision/.test(text)) return 'eye';
+  return 'cross';
+}
+
 function FeaturedCampaign() {
   const [featured, setFeatured] = useState(null);
   useEffect(() => {
@@ -117,6 +131,7 @@ export default function Home() {
     get('/doctors').then(d => setDoctors((d.doctors || []).slice(0, 3))).catch(() => {});
     get('/news?per_page=3').then(d => setNews(d.news || [])).catch(() => {});
   }, []);
+  useEffect(() => initReveals(document), []);
   useEffect(() => {
     const section = statsRef.current;
     if (!section) return undefined;
@@ -168,27 +183,47 @@ export default function Home() {
   return (
     <>
       <section className="hero">
-        <div className="wrap">
-          <div className="kicker">Public general hospital · Hawassa · Since 1954 E.C.</div>
-          <h1>Welcome to<br />Adare General Hospital<br /><em>{tr('tagline')}</em></h1>
-          <p className="hero-welcome-am" lang="am">እንኳን ወደ አዳሬ አጠቃላይ ሆስፒታል በደህና መጡ</p>
-          <p className="sub">{tr('heroSub')}</p>
-          <div className="cta-row">
-            <Link to="/appointments" className="btn btn-primary">{tr('bookAppointment')}</Link>
-            <Link to="/portal" className="btn btn-navy" style={{ background: 'rgba(255,255,255,.14)', border: '1.5px solid rgba(255,255,255,.4)' }}>{tr('portal')}</Link>
-            <a href={`tel:${phone}`} className="btn btn-emergency">✆ {tr('emergency')}</a>
+        <div className="wrap hero-grid">
+          <div className="hero-copy">
+            <p className="hero-kicker"><span className="hero-kicker-led" aria-hidden="true" />Hawassa · Sidama · Since 1954 E.C.</p>
+            <h1 className="hero-title">
+              Welcome to
+              <span className="hero-title-name">Adare General Hospital</span>
+            </h1>
+            <p className="hero-tagline">{tr('tagline')}</p>
+            <p className="hero-welcome-am" lang="am">እንኳን ወደ አዳሬ አጠቃላይ ሆስፒታል በደህና መጡ</p>
+            <p className="sub">{tr('heroSub')}</p>
+            <div className="cta-row">
+              <Link to="/appointments" className="btn btn-primary">{tr('bookAppointment')}</Link>
+              <Link to="/portal" className="btn btn-outline">{tr('portal')}</Link>
+              <a href={`tel:${phone}`} className="btn btn-emergency"><Icon name="phone" size={16} />{tr('emergency')}</a>
+            </div>
+            <ul className="hero-hud" aria-label="Hospital highlights">
+              <li><strong>65</strong><span>years of service</span></li>
+              <li><strong>461</strong><span>health professionals</span></li>
+              <li><strong className="hero-hud-live">24/7</strong><span>emergency online</span></li>
+            </ul>
+          </div>
+          <div className="hero-visual">
+            <div className="hero-shot">
+              <img src="/hospital-images/hospital-exterior-aerial.jpg" alt="Aerial view of Adare General Hospital and its grounds" decoding="async" />
+              <span className="hero-shot-tint" aria-hidden="true" />
+              <span className="hero-shot-tag">Adare General · Hawassa</span>
+            </div>
+            <div className="hero-chip hero-chip-one"><span className="hero-chip-led" aria-hidden="true" />Emergency &amp; trauma · open</div>
+            <div className="hero-chip hero-chip-two">OPD attendances <strong>183,759</strong></div>
           </div>
         </div>
       </section>
 
       <div className="wrap">
         <div className="quick-grid">
-          <Link to="/appointments" className="quick-card red"><span className="ico">🗓</span><h3>{tr('bookAppointment')}</h3><p>Request a visit online and get a reference number.</p><span className="go">Book now →</span></Link>
-          <Link to="/doctors" className="quick-card"><span className="ico">🩺</span><h3>{tr('findDoctor')}</h3><p>Search our healthcare professionals by specialty.</p><span className="go">Search →</span></Link>
-          <Link to="/portal" className="quick-card ochre"><span className="ico">👤</span><h3>{tr('portal')}</h3><p>Track appointments, payments and notifications.</p><span className="go">Sign in →</span></Link>
-          <Link to="/emergency" className="quick-card red"><span className="ico">🚑</span><h3>{tr('emergency')}</h3><p>Open 24 hours, every day. Come directly or call.</p><span className="go">Emergency info →</span></Link>
-          <Link to="/services?department=pharmacy" className="quick-card green"><span className="ico">💊</span><h3>{tr('pharmacy')}</h3><p>OPD, emergency, inpatient and community pharmacies.</p><span className="go">Details →</span></Link>
-          <Link to="/services?department=laboratory" className="quick-card"><span className="ico">🔬</span><h3>{tr('laboratory')}</h3><p>EAS-accredited laboratory with GeneXpert testing.</p><span className="go">Details →</span></Link>
+          <Link to="/appointments" className="quick-card red"><span className="ico"><Icon name="calendar" size={22} /></span><h3>{tr('bookAppointment')}</h3><p>Request a visit online and get a reference number.</p><span className="go">Book now →</span></Link>
+          <Link to="/doctors" className="quick-card"><span className="ico"><Icon name="stethoscope" size={22} /></span><h3>{tr('findDoctor')}</h3><p>Search our healthcare professionals by specialty.</p><span className="go">Search →</span></Link>
+          <Link to="/portal" className="quick-card ochre"><span className="ico"><Icon name="user" size={22} /></span><h3>{tr('portal')}</h3><p>Track appointments, payments and notifications.</p><span className="go">Sign in →</span></Link>
+          <Link to="/emergency" className="quick-card red"><span className="ico"><Icon name="ambulance" size={22} /></span><h3>{tr('emergency')}</h3><p>Open 24 hours, every day. Come directly or call.</p><span className="go">Emergency info →</span></Link>
+          <Link to="/services?department=pharmacy" className="quick-card green"><span className="ico"><Icon name="pill" size={22} /></span><h3>{tr('pharmacy')}</h3><p>OPD, emergency, inpatient and community pharmacies.</p><span className="go">Details →</span></Link>
+          <Link to="/services?department=laboratory" className="quick-card"><span className="ico"><Icon name="flask" size={22} /></span><h3>{tr('laboratory')}</h3><p>EAS-accredited laboratory with GeneXpert testing.</p><span className="go">Details →</span></Link>
         </div>
       </div>
 
@@ -213,20 +248,36 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="block" aria-label="Services">
+      <section className="block home-services-section" aria-labelledby="home-services-title">
         <div className="wrap">
-          <div className="sec-head">
-            <div><span className="label">What we offer</span><h2>{tr('services')}</h2></div>
-            <Link className="more" to="/services">All services →</Link>
+          <div className="home-services-heading" data-reveal="theme">
+            <div>
+              <span className="label">What we offer</span>
+              <h2 id="home-services-title">{tr('services')}</h2>
+              <p>Expert hospital care, close to home, for every stage of your health journey.</p>
+            </div>
+            <Link className="home-services-all" to="/services">Explore all services <span aria-hidden="true">→</span></Link>
           </div>
-          <div className="card-grid">
-            {services.map(s => (
-              <div className="card" key={s.id}>
-                <span className={`tag ${s.emergency ? 'red' : ''}`}>{s.department || 'General'}</span>
-                <h3 style={{ marginTop: 10 }}>{s.name}</h3>
-                <p className="muted" style={{ fontSize: 14 }}>{s.description}</p>
-                <p className="meta" style={{ marginTop: 10 }}>{s.available_days} · {s.working_hours}</p>
-              </div>
+          <div className="home-service-grid">
+            {services.map((s, index) => (
+              <article className={`home-service-card${s.emergency ? ' is-emergency' : ''}`} key={s.id}>
+                <div className="home-service-top">
+                  <span className="home-service-icon" aria-hidden="true"><Icon name={serviceIcon(s)} size={26} /></span>
+                  {s.emergency
+                    ? <span className="home-service-emergency">24-hour care</span>
+                    : <span className="home-service-index">ADARE · {String(index + 1).padStart(2, '0')}</span>}
+                </div>
+                <span className={`tag home-service-department${s.emergency ? ' red' : ''}`}>{s.department || 'General care'}</span>
+                <h3>{s.name}</h3>
+                <p className="home-service-description">{s.description}</p>
+                <div className="home-service-details">
+                  <span aria-label="Available days">◷ {s.available_days || 'Contact the hospital'}</span>
+                  {s.working_hours && <span>{s.working_hours}</span>}
+                </div>
+                <Link className="home-service-link" to="/services" aria-label={`Explore ${s.name}`}>
+                  Explore service <span aria-hidden="true">↗</span>
+                </Link>
+              </article>
             ))}
             {!services.length && [...Array(6)].map((_, i) => <div key={i} className="skeleton" style={{ height: 160 }} />)}
           </div>
@@ -258,7 +309,7 @@ export default function Home() {
       </section>
 
       <section className="block" aria-label="About the hospital">
-        <div className="wrap" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,300px),1fr))', gap: 30, alignItems: 'center' }}>
+        <div className="wrap" data-reveal="theme" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,300px),1fr))', gap: 30, alignItems: 'center' }}>
           <div>
             <span className="label" style={{ fontFamily: 'var(--mono)', fontSize: 11.5, letterSpacing: '.18em', textTransform: 'uppercase', color: 'var(--red)', fontWeight: 700 }}>Seven decades of service</span>
             <h2 style={{ fontSize: 'clamp(22px,3vw,32px)', color: 'var(--navy)', margin: '8px 0 14px' }}>About Adare General Hospital</h2>
@@ -278,11 +329,13 @@ export default function Home() {
 
       <section className="block alt hospital-gallery" aria-labelledby="hospital-gallery-title">
         <div className="wrap">
-          <div className="sec-head">
+          <div className="sec-head" data-reveal="theme">
             <div><span className="label">Inside Adare</span><h2 id="hospital-gallery-title">Our hospital</h2></div>
           </div>
           <div
             className="hospital-showcase"
+            data-reveal="theme"
+            data-reveal-index="1"
             role="region"
             aria-roledescription="carousel"
             aria-label={`Hospital photo gallery, slide ${activePhoto + 1} of ${hospitalPhotos.length}: ${hospitalPhotos[activePhoto].caption}`}
@@ -359,7 +412,7 @@ export default function Home() {
 
       <section className="block" aria-label="Latest news">
         <div className="wrap">
-          <div className="sec-head">
+          <div className="sec-head" data-reveal="theme">
             <div><span className="label">Announcements</span><h2>{tr('news')}</h2></div>
             <Link className="more" to="/news">All news →</Link>
           </div>
@@ -378,13 +431,21 @@ export default function Home() {
                 </div>
               </Link>
             ))}
-            {!news.length && <p className="muted">No published announcements yet.</p>}
+            {!news.length && (
+              <div className="empty-panel">
+                <span className="empty-panel-mark" aria-hidden="true"><Icon name="clock" size={22} /></span>
+                <div>
+                  <strong>No announcements published yet</strong>
+                  <p>Hospital news, campaigns and notices will appear here as soon as they are published.</p>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </section>
 
       <section className="block alt" aria-label="Patient portal call to action">
-        <div className="wrap" style={{ textAlign: 'center', maxWidth: 640 }}>
+        <div className="wrap" data-reveal="theme" style={{ textAlign: 'center', maxWidth: 640 }}>
           <h2 style={{ color: 'var(--navy)', fontSize: 'clamp(22px,3vw,30px)' }}>Your health, in your hands</h2>
           <p className="muted" style={{ margin: '10px 0 22px' }}>Create a free patient portal account to book and track appointments, see payment status, and receive notifications from the hospital.</p>
           <Link to="/portal" className="btn btn-primary">Open the patient portal</Link>
