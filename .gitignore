@@ -6,5 +6,6 @@ storage/logs/
 .dev-accounts.md
 .copilot-azure/
 server/.env
+server.env
 server/storage/
 server/data/hospital-educational-credentials.json
